@@ -133,4 +133,18 @@ module.exports = ({ node, ifNode, cond, ferramentasWorkflow: F, assistenteWorkfl
   const w = regra.parameters.workflowInputs;
   w.value.trocar = "={{ $fromAI('trocar', `Número da regra (da lista REGRAS FIXAS) que esta substitui, quando é o mesmo assunto ou ela mudou a regra. Vazio quando é regra nova`, 'string') }}";
   if (!w.schema.some((x) => x.id === 'trocar')) w.schema.push({ ...w.schema.find((x) => x.id === 'texto'), id: 'trocar', displayName: 'trocar' });
+
+  // ---------- 8. 26/11: nome só com emoji e regra que o sistema não faz ----------
+  // a cliente "🙌🏻" não passava na conferência do nome (emoji não tem letra) e a assistente a renomeou: o nome igual ao da
+  // ficha passa (supabase/083)
+  const conf = achar('Conferir cliente');
+  if (!String(conf.parameters.url).endsWith('/rpc/n8n_assistente_conferir_nome')) throw new Error('assistente-consertos: o "Conferir cliente" mudou');
+  conf.parameters.url += '_v2';
+  // "alongamentos para mim" e "me avisar de dezembro" viraram regra de texto, que só a assistente lê, e a resposta prometeu
+  // o que nada faz. A descrição diz o que a regra não alcança (troca a frase do fim, não soma)
+  const FIM = 'Só para o jeito de VOCÊ trabalhar; regra para a IA de atendimento das clientes você não consegue mudar.';
+  if (!String(regra.parameters.description).endsWith(FIM)) throw new Error('assistente-consertos: a descrição do guardar_regra mudou');
+  regra.parameters.description = regra.parameters.description.slice(0, -FIM.length) +
+    'Só muda o jeito de VOCÊ trabalhar: não muda a IA de atendimento das clientes nem a agenda (quem atende qual serviço) e não faz nada sozinha (não manda aviso). ' +
+    'Se ela pediu algo assim, não guarde: diga em uma linha que isso você não consegue fazer sozinha, que é um ajuste no sistema, e nunca prometa fazer.';
 };

@@ -51,6 +51,8 @@ module.exports = ({ workflow: W, agendaWorkflow: AG, assistenteWorkflow: A, ferr
     duracao_minutos: ia('duracao_minutos', 'Tempo do serviço em minutos, da lista SERVIÇOS E PREÇOS; dois serviços = a soma (gel pé e mão = 120)', 'number'),
     periodo: ia('periodo', 'manha, tarde ou qualquer (o que a Caroline ou a cliente disse; senão qualquer)'),
     profissional: ia('profissional', 'Caroline ou Duda, só se a Caroline disse com quem; senão vazio'),
+    // o serviço decide quem vem primeiro (alongamento com a Caroline, supabase/083)
+    servico: ia('servico', 'Serviço com o nome da lista SERVIÇOS E PREÇOS, se sabe; senão vazio'),
     telefone: ia('telefone', 'Telefone COMPLETO da cliente, o campo telefone de buscar_cliente (ex.: 5566996990777), nunca só o final'),
   };
   A.nodes.push(oferecer);

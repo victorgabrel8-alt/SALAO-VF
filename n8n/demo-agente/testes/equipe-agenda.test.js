@@ -266,3 +266,51 @@ test('sem aviso quando a profissional dela tem o horário, quando ela pediu outr
 test('cliente da Caroline com a Caroline cheia: mesmo aviso, com o nome dela', () => {
   assert.match(consultar({}, { dela: C, ocupados: [ag(C, 8, 18)] }).resposta, /Esta cliente é atendida pela Caroline/);
 });
+
+// 26/11 (supabase/083): "alongamentos para mim, a Eduarda tem pouca experiência ainda em alongamentos"
+const CAROL_AL = { ...CAROL, servicos_primeiro: ['alongamento'] };
+const EQ_AL = { equipe: [CAROL_AL, DUDA] };
+
+test('serviço da profissional: alongamento oferecido primeiro com a Caroline; gel continua com a Duda', () => {
+  const al = oferta(consultar({ servico: 'Manutenção de alongamento' }, EQ_AL));
+  assert.match(al, /com a Caroline/);
+  assert.doesNotMatch(al, /Duda/);
+  assert.match(oferta(consultar({ servico: 'Alongamento molde F1 – aplicação' }, EQ_AL)), /^8h com a Caroline/);
+  const gel = oferta(consultar({ servico: 'Esmaltação em gel' }, EQ_AL));
+  assert.match(gel, /com a Duda/);
+  assert.doesNotMatch(gel, /Caroline/);
+  // sem serviço na consulta: como antes (a preferida)
+  assert.doesNotMatch(oferta(consultar({}, EQ_AL)), /Caroline/);
+});
+
+test('serviço da profissional: vale também para cliente da Duda, sem o aviso de "atendida pela Duda"', () => {
+  const r = consultar({ servico: 'manutenção de alongamento' }, { ...EQ_AL, dela: D });
+  assert.match(oferta(r), /com a Caroline/);
+  assert.doesNotMatch(r.resposta, /atendida pela Duda/);
+});
+
+test('serviço da profissional: a Caroline cheia no dia, a Duda aparece', () => {
+  assert.match(oferta(consultar({ servico: 'Manutenção de alongamento' }, { ...EQ_AL, ocupados: [ag(C, 8, 18)] })), /com a Duda/);
+});
+
+test('serviço da profissional: criar alongamento com as duas livres fica com a Caroline; pedida pelo nome manda', () => {
+  assert.strictEqual(criar(9, { servico: 'Manutenção de alongamento' }, EQ_AL).profissional_id, C);
+  assert.strictEqual(criar(9, { servico: 'Manicure' }, EQ_AL).profissional_id, D);
+  assert.strictEqual(criar(9, { servico: 'Manutenção de alongamento', profissional: 'Duda' }, EQ_AL).profissional_id, D);
+});
+
+test('a consulta da IA leva o serviço', () => {
+  const ia = require('../lojas/carol/workflow-demo-salao.json').nodes.find((n) => n.name === 'consultar_horarios_livres').parameters.workflowInputs;
+  assert.match(ia.value.servico, /\$fromAI\('servico'/);
+  assert.strictEqual(ia.schema.find((s) => s.id === 'servico').removed, false);
+  assert.match(wf.nodes.find((n) => n.name === 'Supabase: equipe').parameters.url, /n8n_equipe_da_agenda_v2$/);
+});
+
+test('serviço da profissional: a Caroline cheia, a IA diz que alongamento é com ela e mostra o próximo dia dela', () => {
+  for (const dela of [null, D, C]) {
+    const r = consultar({ servico: 'Manutenção de alongamento' }, { ...EQ_AL, dela, ocupados: [ag(C, 8, 18)] });
+    assert.match(oferta(r) || r.resposta, /com a Duda/);
+    assert.match(r.resposta, /O serviço que esta cliente quer é feito pela Caroline/);
+    assert.doesNotMatch(r.resposta, /atendida pela/);
+  }
+});

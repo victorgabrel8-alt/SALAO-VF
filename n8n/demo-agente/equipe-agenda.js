@@ -16,6 +16,9 @@
 //      outra só aparece quando a preferida não tem horário no dia ou período pedido, ou quando a cliente pede um
 //      horário exato que só a outra tem.
 //   Todas com a mesma preferência (0, o padrão): como antes, o horário mais cedo de quem for, dizendo com quem é.
+//   Serviço de uma profissional (profissionais.servicos_primeiro, supabase/083; 26/11, Caroline: "alongamentos para mim,
+//   a Eduarda tem pouca experiência ainda em alongamentos"): ela vem antes de tudo menos da pedida pelo nome, também para
+//   cliente que já é de outra. A consulta da IA leva o serviço para isso.
 // criar: grava com a primeira da ordem que está livre. remarcar: primeiro a profissional do horário atual dela (o
 // horário dela só sai da agenda da profissional DELA), depois as outras pela ordem.
 // lembrete: "seu horário com a <nome>" com o nome de quem atende.
@@ -33,11 +36,11 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
   const daCli = achar(A, 'Supabase: agendamentos da cliente');
   trocarEm(daCli.parameters, 'url', 'agendamentos da cliente')('select=id,inicio,fim,observacoes,', 'select=id,inicio,fim,observacoes,profissional_id,');
 
-  // a equipe e a profissional desta cliente, lidas na hora (supabase/069), logo antes do Calcular
+  // a equipe e a profissional desta cliente, lidas na hora (supabase/069; 083 traz o serviço de cada uma), logo antes do Calcular
   if (A.connections['Supabase: agendamentos da cliente']?.main?.[0]?.[0]?.node !== 'Calcular') throw new Error('equipe-agenda: a ligação até o Calcular mudou');
   A.nodes.push(node('Supabase: equipe', 'n8n-nodes-base.httpRequest', 4.2, [daCli.position[0] + 150, daCli.position[1] + 200], {
     method: 'POST',
-    url: '={{ $env.SUPABASE_URL }}/rest/v1/rpc/n8n_equipe_da_agenda',
+    url: '={{ $env.SUPABASE_URL }}/rest/v1/rpc/n8n_equipe_da_agenda_v2',
     sendHeaders: true,
     headerParameters: { parameters: [
       { name: 'apikey', value: '={{ $env.SUPABASE_SERVICE_KEY }}' },
@@ -75,7 +78,8 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
     '  const repetido = todas.some((y, j) => j !== i && semAcento(String(y.nome).trim().split(/\\s+/)[0]) === semAcento(partes[0]));',
     "  const nome = repetido && partes[1] ? partes[0] + ' ' + partes[1] : partes[0];",
     "  const chaves = [repetido ? partes[1] || '' : partes[0], nome, partes.join(' '), ...(Array.isArray(x.apelidos) ? x.apelidos : [])].map((k) => semAcento(k).replace(/[^a-z0-9]+/g, ' ').trim()).filter(Boolean);",
-    '  return { id: x.id, nome, pref: Number(x.preferencia) || 0, chaves, ocupados: [] }; });',
+    "  const servicos = (Array.isArray(x.servicos_primeiro) ? x.servicos_primeiro : []).map((k) => semAcento(k).replace(/[^a-z0-9]+/g, ' ').trim()).filter(Boolean);",
+    '  return { id: x.id, nome, pref: Number(x.preferencia) || 0, chaves, servicos, ocupados: [] }; });',
     '// a primeira do cadastro é a dona: horário sem profissional e a Google Agenda são dela',
     'const DONA_P = PROFS[0];',
     'const porId = (id) => PROFS.find((x) => x.id === id) || DONA_P;',
@@ -97,10 +101,16 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
     "  if (inteiro.length) { const com = inteiro.filter((m) => !inteiro.some((o) => o[1] !== m[1] && (' ' + o[1] + ' ').includes(' ' + m[1] + ' '))); return com.length === 1 ? com[0][0] : null; }",
     "  const achadas = PROFS.filter((x) => x.chaves.some((k) => !k.includes(' ') && pal.some((w) => w.length >= 4 && (k.startsWith(w) || (k.length >= 3 && w.startsWith(k))))));",
     '  return achadas.length === 1 ? achadas[0] : null; })();',
-    '// a profissional desta cliente (último horário marcado ou feito): ela continua com quem a atende',
-    'const DELA = EQUIPE && EQUIPE.dela ? PROFS.find((x) => x.id === EQUIPE.dela) || null : null;',
-    '// ordem de quem a IA oferece: a pedida (só ela); senão a da cliente, depois a de maior preferência',
-    'const peso = (x) => (DELA && x.id === DELA.id ? 1000000 : 0) + x.pref;',
+    '// o serviço é de uma profissional (supabase/083: "alongamento" com a Caroline): ela vem primeiro, na frente da de antes',
+    "const DO_SERVICO = (() => { const s = ' ' + semAcento(p.servico).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';",
+    "  const c = PROFS.filter((x) => x.servicos.some((k) => s.includes(' ' + k)));",
+    '  return c.length === 1 ? c[0] : null; })();',
+    '// a profissional desta cliente (último horário marcado ou feito): ela continua com quem a atende; no serviço de uma',
+    '// profissional, é a do serviço (quando ela não tem o horário, a IA diz e mostra o próximo dela, como para a cliente de antes)',
+    'const DELA = DO_SERVICO || (EQUIPE && EQUIPE.dela ? PROFS.find((x) => x.id === EQUIPE.dela) || null : null);',
+    "const QUEM_DELA = DO_SERVICO ? 'o serviço que esta cliente quer é feito pela ' : 'esta cliente é atendida pela ';",
+    '// ordem de quem a IA oferece: a pedida (só ela); senão a do serviço, a da cliente, depois a de maior preferência',
+    'const peso = (x) => (DO_SERVICO && x.id === DO_SERVICO.id ? 2000000 : 0) + (DELA && x.id === DELA.id ? 1000000 : 0) + x.pref;',
     'const ORDEM = PEDIDA ? [PEDIDA] : PROFS.map((x, i) => [x, i]).sort((m, n) => peso(n[0]) - peso(m[0]) || m[1] - n[1]).map((m) => m[0]);',
     '// quem está livre no horário, na ordem',
     'const quem = (ini, fim) => ORDEM.filter((x) => livreDe(x.ocupados, ini, fim));',
@@ -130,7 +140,7 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
     '  if (horarios.some((h) => livreDe(DELA.ocupados, h, h.plus({ minutes: p.dur })))) return \'\';',
     '  const v = livresDela(dia.startOf(\'day\'));',
     '  const dois = v.length ? [v[0], v.find((x) => (x.hour < 12) !== (v[0].hour < 12)) || v[1]].filter(Boolean) : [];',
-    "  return ' ATENÇÃO: esta cliente é atendida pela ' + DELA.nome + ', e a ' + DELA.nome + ' não tem o horário acima. Diga isso a ela e dê as duas opções, sem escolher por ela: ' +",
+    "  return ' ATENÇÃO: ' + QUEM_DELA + DELA.nome + ', e a ' + DELA.nome + ' não tem o horário acima. Diga isso a ela e dê as duas opções, sem escolher por ela: ' +",
     "    (dois.length ? 'com a ' + DELA.nome + ', ' + dois.map((x) => fmt(x) + ' (data_hora_inicio: ' + iso(x) + ')').join(' ou ') : 'esperar a ' + DELA.nome + ', que não tem horário nos próximos ' + DIAS_BUSCA + ' dias') +",
     "    '; ou o horário acima com a outra profissional.'; };",
     '// o quadro do dia: "já tem cliente" só quando todas estão ocupadas (ou a que a cliente pediu)',
@@ -164,7 +174,7 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
       '    // a profissional desta cliente não tem nenhum destes horários: um deles com a outra e o próximo da dela, para ela escolher',
       '    if (DELA && !PEDIDA && v.length && !v.some((x) => livreDe(DELA.ocupados, x, x.plus({ minutes: p.dur })))) { const d = livresDela(v[0].startOf(\'day\'))[0];',
       "      return hm(v[0]) + ' com ' + comQuem(v[0], v[0].plus({ minutes: p.dur })) + ' (data_hora_inicio: ' + iso(v[0]) + ')' + (d ? ' ou, com a ' + DELA.nome + ', ' + fmt(d) + ' (data_hora_inicio: ' + iso(d) + ')' : '') +",
-      "        '. Esta cliente é atendida pela ' + DELA.nome + ', que não tem horário ' + (d ? 'no que ela pediu' : 'nos próximos ' + DIAS_BUSCA + ' dias') + ': diga isso a ela e deixe ela escolher'; }",
+      "        '. ' + QUEM_DELA.charAt(0).toUpperCase() + QUEM_DELA.slice(1) + DELA.nome + ', que não tem horário ' + (d ? 'no que ela pediu' : 'nos próximos ' + DIAS_BUSCA + ' dias') + ': diga isso a ela e deixe ela escolher'; }",
       '    v = daPreferida(v, p.dur);',
       '    const m = v.find((t) => t.hour < 12), t = v.find((x) => x.hour >= 12);',
     ].join('\n'));
@@ -228,6 +238,11 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
   if (!consulta.schema.some((s) => s.id === 'telefone')) throw new Error('equipe-agenda: consultar_horarios_livres sem o campo telefone');
   consulta.value.telefone = achar(workflow, 'criar_agendamento').parameters.workflowInputs.value.telefone;
   if (!consulta.value.telefone) throw new Error('equipe-agenda: criar_agendamento sem telefone para copiar');
+  // e o serviço: é por ele que a agenda sabe se o serviço é de uma profissional (alongamento com a Caroline, 083)
+  const sServ = consulta.schema.find((s) => s.id === 'servico');
+  if (!sServ) throw new Error('equipe-agenda: consultar_horarios_livres sem o campo servico');
+  sServ.removed = false;
+  consulta.value.servico = "={{ $fromAI('servico', `O serviço que ela quer, com o nome da lista (ex.: Manutenção de alongamento, Esmaltação em gel). Vazio se ela ainda não disse`, 'string') }}";
 
   // ---------- lembrete: "com a <nome>" de quem atende ----------
   if (FW && FW.nodes.some((x) => x.name === 'Mensagem do lembrete')) {
