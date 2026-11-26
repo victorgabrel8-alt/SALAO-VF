@@ -72,6 +72,11 @@ returns trigger language plpgsql security definer set search_path to 'public' as
 declare v_mapa jsonb; v_novo text; v_velho text;
 begin
   begin
+    -- mudança que não interessa a ninguém (chegou, sinal, confirmação): sai antes de ler o config
+    if tg_op = 'UPDATE' and new.profissional_id is not distinct from old.profissional_id and new.inicio = old.inicio
+       and new.fim is not distinct from old.fim and new.status = old.status and new.servico_id is not distinct from old.servico_id then
+      return new;
+    end if;
     select config->'avisos_equipe' into v_mapa from empresas where id = new.empresa_id;
     if v_mapa is null or jsonb_typeof(v_mapa) <> 'object' then return new; end if;
     v_novo := case when new.profissional_id is not null then nullif(v_mapa->>new.profissional_id::text, '') end;
@@ -203,3 +208,11 @@ update empresas set config = jsonb_set(coalesce(config, '{}'::jsonb), '{avisos_e
  where id = '26a5d3eb-e8e4-4ed8-b206-095095292fdd' and not coalesce(config, '{}'::jsonb) ? 'avisos_equipe';
 update empresas set config = jsonb_set(coalesce(config, '{}'::jsonb), '{avisos_equipe}', '{"7583f2c4-1977-427e-b383-4bc36cef8973": "5566999270860"}'::jsonb)
  where id = 'ff4b7937-1abb-4803-83c8-e0896d94fc9f' and not coalesce(config, '{}'::jsonb) ? 'avisos_equipe';
+
+-- uma vez: os horários futuros que a Duda já tem entram como "novo" (ela não sabia da Rebeca 30/11 nem da Isa 12/12)
+insert into avisos_equipe (empresa_id, agendamento_id, profissional_id, telefone, tipo, atualizado_em)
+select a.empresa_id, a.id, a.profissional_id, '5566992617636', 'novo', now() - interval '2 minutes'
+  from agendamentos a
+ where a.empresa_id = '26a5d3eb-e8e4-4ed8-b206-095095292fdd' and a.profissional_id = '195862b8-efdc-4087-a653-083fdf7e0c35'
+   and a.status = 'agendado' and a.inicio > now()
+on conflict do nothing;
