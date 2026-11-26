@@ -901,6 +901,8 @@ if (LOJA) {
   if (LOJA.assistente_marcar) require('./assistente-marcar.js')({ assistenteWorkflow: assistente.assistenteWorkflow, ferramentasWorkflow: assistente.ferramentasWorkflow, minutos: LOJA.bloco_minutos });
   // resumo da agenda de amanhã, toda noite, para a dona (resumo-noite.js)
   if (LOJA.resumo_noite) require('./resumo-noite.js')({ faltasWorkflow: faltas.faltasWorkflow, hora: LOJA.resumo_noite, dona: LOJA.dona });
+  // 26/11: a Duda fica sabendo dos horários dela: aviso na hora e agenda de amanhã (avisos-da-equipe.js, supabase/082)
+  if (LOJA.avisos_equipe && LOJA.resumo_noite) require('./avisos-da-equipe.js')({ faltasWorkflow: faltas.faltasWorkflow });
   // lembrete da loja na véspera e 2 horas antes, com o texto dela (lembrete-loja.js)
   if (LOJA.lembrete_duplo) require('./lembrete-loja.js')({ faltasWorkflow: faltas.faltasWorkflow, loja: LOJA });
   // a assistente cobra menos a dona: cada pendência uma vez, juntas, nas horas da lista (pendencias-loja.js)

@@ -127,6 +127,7 @@
   "bloqueio_por_profissional": true,
   "horarios_colados": true,
   "voz_unica": true,
+  "avisos_equipe": true,
   "pendencias_sem": [
     "atendimento_sem_status",
     "atraso_confirmar"
