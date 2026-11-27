@@ -12,6 +12,7 @@
 --   loja.almoco_flexivel: 12:00-13:00 (ela termina o das 10h ao meio-dia e começa às 13h);
 --   ia_grade_prof (Caroline): começos 8h, 10h, 13h, 15h, 17h e 18h30; em dezembro também 20h;
 --   horario_periodos: em dezembro, segunda a sexta até 22:00;
+--   a Duda continua até as 18h: regra só dela, nada começa a partir das 16h;
 --   a regra de texto de dezembro (só a assistente lia) sai: agora é o sistema que faz;
 --   a cliente "🙌🏻" volta a se chamar "Motorista 🙌🏻", como a Caroline deu em 26/11 (o agendamento da IA trocou).
 -- =====================================================================
@@ -32,6 +33,18 @@ update empresas e set config = e.config
                from jsonb_array_elements(coalesce(e.config->'assistente_regras', '[]'::jsonb)) with ordinality as r(x, ord)
               where r.x->>'texto' not like 'Em dezembro, focar em lotar a agenda%'), '[]'::jsonb))
  where e.id = '26a5d3eb-e8e4-4ed8-b206-095095292fdd';
+
+-- a Duda continua até as 18h (Victor, 27/11): o expediente novo (20h30, dezembro 22h) é da Caroline; na agenda da Duda
+-- nenhum horário começa a partir das 16h (o último dela continua às 15h30, como antes). Só entra se ainda não existir.
+update empresas e set config = jsonb_set(e.config, '{ia_horas}',
+    coalesce(case when jsonb_typeof(e.config->'ia_horas') = 'array' then e.config->'ia_horas' end, '[]'::jsonb)
+    || jsonb_build_array(jsonb_build_object('dias', '[]'::jsonb, 'de', '16:00', 'ate', '24:00', 'de_dia', null, 'ate_dia', null,
+         'em', to_char(now() at time zone 'America/Cuiaba', 'DD/MM/YYYY'),
+         'profissional_id', '195862b8-efdc-4087-a653-083fdf7e0c35', 'profissional', 'Duda',
+         'fala', 'A Duda atende até as 18h: o último horário dela começa às 15h30 (Victor, 27/11)')))
+ where e.id = '26a5d3eb-e8e4-4ed8-b206-095095292fdd'
+   and not exists (select 1 from jsonb_array_elements(coalesce(e.config->'ia_horas', '[]'::jsonb)) r
+                    where r->>'profissional_id' = '195862b8-efdc-4087-a653-083fdf7e0c35' and r->>'de' = '16:00' and r->>'ate' = '24:00');
 
 update clientes set nome = 'Motorista 🙌🏻'
  where id = 'bc92ea0d-0d35-4da0-a549-f5225ac5b9bb' and empresa_id = '26a5d3eb-e8e4-4ed8-b206-095095292fdd' and nome = '🙌🏻';

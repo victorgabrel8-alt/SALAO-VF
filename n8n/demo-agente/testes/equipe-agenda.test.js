@@ -431,3 +431,11 @@ test('grade: lista de começos malformada é ignorada (a Caroline segue com ofer
   const ruim = { config: { config: { ...comGrade().config.config, ia_grade_prof: { [C]: [{ inicios: ['xx'] }] } } } };
   assert.match(oferta(consultar({ profissional: 'Caroline' }, ruim)), /com a Caroline/);
 });
+
+
+test('grade: com o expediente até 20h30, a Duda (regra só dela a partir das 16h) segue até as 18h; a noite é da Caroline', () => {
+  const cfg = comGrade({ ia_horas: [{ dias: [], de: '16:00', ate: '24:00', profissional_id: D, profissional: 'Duda' }] });
+  assert.doesNotMatch(consultar({ data: isoH(16), profissional: 'Duda' }, cfg).resposta, /^LIVRE/);
+  assert.match(consultar({ data: isoH(15, 30), profissional: 'Duda' }, cfg).resposta, /^LIVRE: .* com a Duda/);
+  assert.match(consultar({ data: isoH(17), duracao_minutos: 60 }, cfg).resposta, /^LIVRE: .* com a Caroline/);
+});
