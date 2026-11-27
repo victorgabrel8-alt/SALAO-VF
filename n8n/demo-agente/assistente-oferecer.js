@@ -112,7 +112,8 @@ module.exports = ({ workflow: W, agendaWorkflow: AG, assistenteWorkflow: A, ferr
   // escolher (não só a hora do recado); se o recado fala em sinal ou Pix, cobra. Cliente que chega sozinha segue pagando.
   // O recado vale por 15 dias (a Shirley respondeu 4 dias depois; antes eram 72 h).
   trocarUma(achar(AG, 'Supabase: oferta da dona'), 'url', '$now.minus({ hours: 72 })', '$now.minus({ days: 15 })');
-  trocarUma(achar(AG, 'Montar agendamento'), 'jsCode',
+  // (27/11, sinal_sempre na oferta-da-dona.js: a oferta do salão não tira o sinal; aqui não há o que alargar)
+  if (!String(achar(AG, 'Montar agendamento').parameters.jsCode).includes('// sinal_sempre (27/11)')) trocarUma(achar(AG, 'Montar agendamento'), 'jsCode',
     'ofertaDaDona = avisos.some((t) => hora.test(t)) && !avisos.some((t) => /sinal|pix/.test(t));',
     'ofertaDaDona = avisos.some((t) => hora.test(t) || /hor[aá]rio|agend|marc|reserv|vaga|encaix/.test(t)) && !avisos.some((t) => /sinal|pix/.test(t));');
 

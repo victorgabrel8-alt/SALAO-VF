@@ -96,7 +96,8 @@ const e = $('Recebe pedido da assistente').first().json;
 const m = $('Montar chamada').first().json;
 const q = $('Voz: quem é').first().json || {};
 const cli = q.cliente || q;
-const nome = String(cli.nome || '').trim().split(/\s+/)[0];
+// nome sem letra (só emoji) não vira cumprimento (27/11: "Oi 🙌🏻 bom dia"): vale a primeira palavra com letra
+const nome = String(cli.nome || '').trim().split(/\s+/).find((w) => /[A-Za-zÀ-ÿ]{2}/.test(w)) || '';
 const ficha = String(cli.observacoes || '').replace(/\s+/g, ' ').trim().slice(0, 500);
 const quando = (s) => DateTime.fromISO(s).setZone(TZ).setLocale('pt-BR');
 const msgs = $('Voz: conversa').all().map((i) => i.json).filter((x) => x && x.criado_em).reverse();
@@ -143,7 +144,7 @@ const instrucao = [
   '- A Caroline aparece como "a Caroline"; o studio é "a gente". Nunca escreva como se fosse ela ("eu não vou conseguir", "minha prova").',
   '- Um parágrafo só (sai numa mensagem).',
   '- ' + (ultima && ultima.hasSame(hoje, 'day') ? 'A conversa de hoje já começou: sem cumprimento.' : 'Comece com o cumprimento do jeito dela, uma vez, com ' + (hoje.hour < 12 ? 'bom dia' : hoje.hour < 18 ? 'boa tarde' : 'boa noite') + '.'),
-  '- Leve em conta a conversa: não repita o que ela já recebeu e não ofereça o que ela já recusou. Se ela já disse algo que muda o pedido (avisou que não pode nesse dia, já marcou outro horário, pediu para não receber mensagem), não escreva a mensagem: responda só "CONFERIR: " e o que ela disse, em uma frase.',
+  '- Leve em conta a conversa: não repita o que ela já recebeu e não ofereça o que ela já recusou. Só quando ELA disse algo que contradiz o pedido (avisou que não pode nesse dia, já marcou outro horário depois desse pedido, pediu para não receber mensagem) não escreva a mensagem: responda só "CONFERIR: " e o que ela disse, em uma frase. O horário antigo dela que aparece na conversa (o "era" de uma mudança), ela ter dito que não vai marcar ou a conversa ter parado não impedem um aviso ou uma explicação que a Caroline pediu: escreva.',
   '- Não diga que é IA, sistema, robô ou assistente.',
   'Responda só com a mensagem (ou com o CONFERIR).',
 ].join('\n');

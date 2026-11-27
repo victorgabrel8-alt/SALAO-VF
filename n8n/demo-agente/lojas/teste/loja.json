@@ -188,6 +188,8 @@
   "bloco_minutos": 150,
   "contexto_saidas": true,
   "oferta_sem_sinal": true,
+  "sinal_sempre": true,
+  "grade_horarios": true,
   "reparo_do_studio": true,
   "foto_endereco": true,
   "vaga_da_propria_cliente": true,

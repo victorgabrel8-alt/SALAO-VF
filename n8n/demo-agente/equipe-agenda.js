@@ -292,6 +292,14 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
   sServ.removed = false;
   consulta.value.servico = "={{ $fromAI('servico', `O serviço que ela quer, com o nome da lista (ex.: Manutenção de alongamento, Esmaltação em gel). Vazio se ela ainda não disse`, 'string') }}";
 
+  // ---------- nome da cliente ao marcar (27/11) ----------
+  // o nome que a IA manda só troca o da ficha se tiver letra, ou se o da ficha também não tiver (emoji, apelido do perfil)
+  const nomeCli = A.nodes.find((x) => x.name === 'Supabase: nome da cliente');
+  const NOME_ANTES = "={{ JSON.stringify({ nome: $('Preparar').item.json.nome || $('Supabase: cliente e serviços').item.json.nome }) }}";
+  if (!nomeCli || nomeCli.parameters.jsonBody !== NOME_ANTES) throw new Error('equipe-agenda: o "Supabase: nome da cliente" mudou');
+  nomeCli.parameters.jsonBody = "={{ JSON.stringify({ nome: (() => { const novo = String($('Preparar').item.json.nome || '').trim(), atual = String($('Supabase: cliente e serviços').item.json.nome || '').trim(); " +
+    "const letra = (s) => /[A-Za-zÀ-ÿ]{2}/.test(s); return novo && (letra(novo) || !letra(atual)) ? novo : (atual || novo); })() }) }}";
+
   // ---------- lembrete: "com a <nome>" de quem atende ----------
   if (FW && FW.nodes.some((x) => x.name === 'Mensagem do lembrete')) {
     const ler = achar(FW, 'Lembretes para mandar');

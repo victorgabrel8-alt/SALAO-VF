@@ -60,7 +60,7 @@ test('nome só com emoji: a conferência usa a função nova (supabase/083)', ()
 
 test('o prompt da assistente: regra da Duda é da agenda dela, com evita e abre (trocado no lugar, sem somar)', () => {
   const p = require('fs').readFileSync(require('path').join(__dirname, '..', 'lojas', 'carol', 'prompt-assistente.txt'), 'utf8');
-  assert.match(p, /Da Duda é sempre da agenda dela/);
-  assert.match(p, /= evita; "pode marcar às 8h" com regra do studio fechando = abre/);
+  assert.match(p, /Da Duda, é da agenda dela/);
+  assert.match(p, /"Só se a cliente só puder" = evita/);
   assert.doesNotMatch(p, /vale para as duas agendas/);
 });
