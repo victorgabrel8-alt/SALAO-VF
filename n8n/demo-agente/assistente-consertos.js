@@ -145,6 +145,6 @@ module.exports = ({ node, ifNode, cond, ferramentasWorkflow: F, assistenteWorkfl
   const FIM = 'Só para o jeito de VOCÊ trabalhar; regra para a IA de atendimento das clientes você não consegue mudar.';
   if (!String(regra.parameters.description).endsWith(FIM)) throw new Error('assistente-consertos: a descrição do guardar_regra mudou');
   regra.parameters.description = regra.parameters.description.slice(0, -FIM.length) +
-    'Só muda o jeito de VOCÊ trabalhar: não muda a IA de atendimento das clientes nem a agenda (quem atende qual serviço) e não faz nada sozinha (não manda aviso). ' +
+    'Só muda o jeito de VOCÊ trabalhar: não muda a IA de atendimento das clientes nem a agenda (quando a IA marca é regra_da_agenda; quem atende qual serviço você não muda) e não faz nada sozinha (não manda aviso). ' +
     'Se ela pediu algo assim, não guarde: diga em uma linha que isso você não consegue fazer sozinha, que é um ajuste no sistema, e nunca prometa fazer.';
 };

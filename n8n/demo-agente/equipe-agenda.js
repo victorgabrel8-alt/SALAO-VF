@@ -19,6 +19,10 @@
 //   Serviço de uma profissional (profissionais.servicos_primeiro, supabase/083; 26/11, Caroline: "alongamentos para mim,
 //   a Eduarda tem pouca experiência ainda em alongamentos"): ela vem antes de tudo menos da pedida pelo nome, também para
 //   cliente que já é de outra. A consulta da IA leva o serviço para isso.
+// Regras de quando a IA marca com dona (supabase/084, 27/11: "a Duda precisa ter o mesmo controle que a Caroline sobre a agenda
+// dela"): a do studio vale para todas, menos na faixa em que a profissional tem "abre"; a da profissional vale só para ela;
+// "evita" tira o início só do que a IA OFERECE (a cliente que pede esse horário exato consegue); o período (manhã ou tarde
+// primeiro) é o da profissional que vem primeiro na ordem, e na falta o do studio.
 // criar: grava com a primeira da ordem que está livre. remarcar: primeiro a profissional do horário atual dela (o
 // horário dela só sai da agenda da profissional DELA), depois as outras pela ordem.
 // lembrete: "seu horário com a <nome>" com o nome de quem atende.
@@ -90,7 +94,9 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
   t('{ ocupados.push([ini, fim]); blocosHora.push([ini, fim]); }', '{ for (const x of PROFS) x.ocupados.push([ini, fim]); blocosHora.push([ini, fim]); }');
   t('const livre = (ini, fim) => !ocupados.some(([a, b]) => ini < b && fim > a);', [
     '// regras da dona (supabase/071, agenda-calculo.js): faixa em que a IA não começa vale para todas',
-    'const livreDe = (lista, ini, fim) => podeComecar(ini) && !lista.some(([a, b]) => ini < b && fim > a);',
+    '// (084: cada uma com as suas; oferta = o que a IA oferece, onde "evita" também conta)',
+    'const livreDe = (lista, ini, fim, oferta) => { const dona = PROFS.find((y) => y.ocupados === lista);',
+    '  return (dona ? podeDe(dona, ini, !!oferta) : podeComecar(ini)) && !lista.some(([a, b]) => ini < b && fim > a); };',
     '// a profissional que a cliente pediu pelo nome ("carol" acha a Caroline; apelidos do cadastro também valem, e apelido',
     '// curto vale como começo: "dud" acha "dudinha"). Veio mais de um nome ("Caroline ou Duda"): ela não escolheu, é sem pedido',
     '// Nome ou apelido inteiro ganha de "começa com" ("Anabela" não é a Ana) e o mais comprido ganha do mais curto.',
@@ -115,15 +121,18 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
     '// quem está livre no horário, na ordem',
     'const quem = (ini, fim) => ORDEM.filter((x) => livreDe(x.ocupados, ini, fim));',
     'const livre = (ini, fim) => quem(ini, fim).length > 0;',
+    '// o que a IA oferece (084): com o "evita" de cada uma',
+    'const quemOferta = (ini, fim) => ORDEM.filter((x) => livreDe(x.ocupados, ini, fim, true));',
+    'const livreOferta = (ini, fim) => quemOferta(ini, fim).length > 0;',
     '// com quem é o horário: a primeira da ordem que está livre; empate de preferência diz todas as empatadas',
-    "const comQuem = (ini, fim) => { const q = quem(ini, fim); const iguais = q.filter((x) => peso(x) === peso(q[0])).map((x) => 'a ' + x.nome);",
+    "const comQuem = (ini, fim, oferta) => { const q = oferta ? quemOferta(ini, fim) : quem(ini, fim); const iguais = q.filter((x) => peso(x) === peso(q[0])).map((x) => 'a ' + x.nome);",
     "  return iguais.length > 1 ? iguais.slice(0, -1).join(', ') + ' ou ' + iguais[iguais.length - 1] : iguais[0] || ''; };",
     '// a outra que está livre quando a pedida não está (para a IA oferecer de um jeito positivo)',
     'const outraLivre = (ini, fim) => (PEDIDA ? [...PROFS].sort((m, n) => peso(n) - peso(m)).find((x) => x.id !== PEDIDA.id && livreDe(x.ocupados, ini, fim)) || null : null);',
     '// as preferidas (as primeiras da ordem, empatadas): os 2 horários oferecidos saem da agenda delas quando elas têm',
     'const TOPO = ORDEM.filter((x) => peso(x) === peso(ORDEM[0]));',
     '// (a preferida com um horário só: ele e mais um das outras, para a cliente ter duas opções)',
-    'const daPreferida = (v, dur) => { const w = v.filter((x) => TOPO.some((k) => livreDe(k.ocupados, x, x.plus({ minutes: dur }))));',
+    'const daPreferida = (v, dur) => { const w = v.filter((x) => TOPO.some((k) => livreDe(k.ocupados, x, x.plus({ minutes: dur }), true)));',
     '  if (w.length !== 1 || v.length === 1) return w.length ? w : v;',
     "  const resto = v.filter((x) => +x !== +w[0]);",
     "  const outro = resto.find((x) => (x.hour < 12) !== (w[0].hour < 12)) || resto.find((x) => Math.abs(x.diff(w[0], 'minutes').minutes) >= 120) || resto[0];",
@@ -134,7 +143,7 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
     'const livresDela = (dia) => { for (let i = 0; i < DIAS_BUSCA; i++) { const d = dia.plus({ days: i }), v = [];',
     '  for (const [a, b] of intervalos(d)) for (let h = a; h.plus({ minutes: p.dur }) <= b; h = h.plus({ minutes: PASSO_MIN })) {',
     '    if (h < agora.plus({ minutes: ANTECEDENCIA_MIN }) || noAlmocoFlex(h, h.plus({ minutes: p.dur }))) continue;',
-    '    if (livreDe(DELA.ocupados, h, h.plus({ minutes: p.dur })) && !periodoFechado(h)) v.push(h); }',
+    '    if (livreDe(DELA.ocupados, h, h.plus({ minutes: p.dur }), true) && !periodoFechado(h)) v.push(h); }',
     '  if (v.length) return v; } return []; };',
     'const notaDela = (dia, horarios) => { if (!DELA || PEDIDA || !horarios.length) return \'\';',
     '  if (horarios.some((h) => livreDe(DELA.ocupados, h, h.plus({ minutes: p.dur })))) return \'\';',
@@ -158,10 +167,13 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
     '  const listaDe = (x) => (x.id === alvo.prof.id ? tirarEle(x.ocupados) : x.ocupados);',
     '  // primeiro a profissional do horário atual, depois as outras pela ordem',
     '  const ordemR = PEDIDA ? [PEDIDA] : [alvo.prof, ...ORDEM.filter((x) => x.id !== alvo.prof.id)];',
-    '  const novaProf = ordemR.find((x) => !listaDe(x).some(([a, b]) => novo < b && fimNovo > a));',
+    '  // 084: e a regra de quando a IA marca de quem fica com o horário (a da Caroline não vale para a Duda e vice-versa)',
+    '  const novaProf = ordemR.find((x) => podeDe(x, novo, false) && !listaDe(x).some(([a, b]) => novo < b && fimNovo > a));',
     '  // ela já tem OUTRO horário dela nessa hora (com qualquer profissional): não fica com dois na mesma hora',
     '  { const meu = vagasDela.find((v) => +v.a !== +alvo.ini && novo < v.b && fimNovo > v.a);',
     "    if (meu) return saida({ resposta: 'NÃO REMARCADO: nesse horário ela já tem outro horário dela (' + meu.nome + ', ' + fmt(meu.a) + '). Diga isso a ela e ofereça outro horário.' }); }",
+    '  { const barrada = !novaProf && ordemR.find((x) => !listaDe(x).some(([a, b]) => novo < b && fimNovo > a));',
+    "    if (barrada) return saida({ resposta: 'NÃO REMARCADO: o novo horário é regra da dona (' + textoRegraDona(regraDe(barrada, novo, false)) + '). Consulte os horários livres e ofereça outro.' }); }",
     '  if (!novaProf) { const o = PEDIDA ? [...PROFS].sort((m, n) => peso(n) - peso(m)).find((x) => x.id !== PEDIDA.id && !listaDe(x).some(([a, b]) => novo < b && fimNovo > a)) : null;',
     "    return saida({ resposta: o ? 'NÃO REMARCADO: a ' + PEDIDA.nome + ' já tem cliente nesse horário, mas a ' + o.nome + ' está livre nele. Ofereça a ' + o.nome + ' de um jeito positivo; se a cliente aceitar, chame de novo com profissional = ' + o.nome + '.'",
     "      : 'O novo horário está ocupado' + (PEDIDA ? ' com a ' + PEDIDA.nome : '') + '. Consulte os horários livres e ofereça outro.' }); }",
@@ -172,14 +184,50 @@ module.exports = ({ node, workflow, agendaWorkflow: A, faltasWorkflow: FW, loja 
   t('    const m = v.find((t) => t.hour < 12), t = v.find((x) => x.hour >= 12);',
     [
       '    // a profissional desta cliente não tem nenhum destes horários: um deles com a outra e o próximo da dela, para ela escolher',
-      '    if (DELA && !PEDIDA && v.length && !v.some((x) => livreDe(DELA.ocupados, x, x.plus({ minutes: p.dur })))) { const d = livresDela(v[0].startOf(\'day\'))[0];',
-      "      return hm(v[0]) + ' com ' + comQuem(v[0], v[0].plus({ minutes: p.dur })) + ' (data_hora_inicio: ' + iso(v[0]) + ')' + (d ? ' ou, com a ' + DELA.nome + ', ' + fmt(d) + ' (data_hora_inicio: ' + iso(d) + ')' : '') +",
+      '    if (DELA && !PEDIDA && v.length && !v.some((x) => livreDe(DELA.ocupados, x, x.plus({ minutes: p.dur }), true))) { const d = livresDela(v[0].startOf(\'day\'))[0];',
+      "      return hm(v[0]) + ' com ' + comQuem(v[0], v[0].plus({ minutes: p.dur }), true) + ' (data_hora_inicio: ' + iso(v[0]) + ')' + (d ? ' ou, com a ' + DELA.nome + ', ' + fmt(d) + ' (data_hora_inicio: ' + iso(d) + ')' : '') +",
       "        '. ' + QUEM_DELA.charAt(0).toUpperCase() + QUEM_DELA.slice(1) + DELA.nome + ', que não tem horário ' + (d ? 'no que ela pediu' : 'nos próximos ' + DIAS_BUSCA + ' dias') + ': diga isso a ela e deixe ela escolher'; }",
       '    v = daPreferida(v, p.dur);',
       '    const m = v.find((t) => t.hour < 12), t = v.find((x) => x.hour >= 12);',
     ].join('\n'));
   t(".map((x) => hm(x) + ' (data_hora_inicio: ' + iso(x) + ')').join(' ou ');",
-    ".map((x) => hm(x) + ' com ' + comQuem(x, x.plus({ minutes: p.dur })) + ' (data_hora_inicio: ' + iso(x) + ')').join(' ou ');");
+    ".map((x) => hm(x) + ' com ' + comQuem(x, x.plus({ minutes: p.dur }), true) + ' (data_hora_inicio: ' + iso(x) + ')').join(' ou ');");
+  // ---------- regras da agenda com dona (supabase/084) ----------
+  t('const regraQueBarra = (t) => {', '// 084: esta é a conta antiga, sem dona; aqui vale a regraQueBarra(t) de baixo, por profissional\nconst regraQueBarraTodas = (t) => {');
+  t("if (cfgR.ia_periodo && typeof cfgR.ia_periodo === 'object') PERIODO_DIA = cfgR.ia_periodo;", [
+    "if (cfgR.ia_periodo && typeof cfgR.ia_periodo === 'object') PERIODO_DIA = cfgR.ia_periodo;",
+    '  // 084: o período da profissional que vem primeiro na ordem ganha do studio no mesmo dia',
+    "  if (cfgR.ia_periodo_prof && ORDEM[0] && cfgR.ia_periodo_prof[ORDEM[0].id] && typeof cfgR.ia_periodo_prof[ORDEM[0].id] === 'object')",
+    '    PERIODO_DIA = Object.assign({}, PERIODO_DIA, cfgR.ia_periodo_prof[ORDEM[0].id]);',
+  ].join('\n'));
+  t('const podeComecar = (t) => !regraQueBarra(t);', [
+    '// 084: a regra do studio vale para todas, menos na faixa em que a profissional tem "abre"; a dela, só para ela; "evita" só na oferta',
+    "const bateRegra = (r, t) => { const d = t.toISODate(), k = SEMANA_REGRA[t.weekday], h = t.toFormat('HH:mm');",
+    '  return (!Array.isArray(r.dias) || !r.dias.length || r.dias.includes(k)) && (!r.de_dia || d >= r.de_dia) && (!r.ate_dia || d <= r.ate_dia) && h >= r.de && h < r.ate; };',
+    'const regraDe = (x, t, oferta) => { const minha = (r) => !!(r.profissional_id && x && r.profissional_id === x.id);',
+    "  const aberta = REGRAS_HORA.some((r) => r.tipo === 'abre' && minha(r) && bateRegra(r, t));",
+    "  return REGRAS_HORA.find((r) => r.tipo !== 'abre' && (oferta || r.tipo !== 'evita') && bateRegra(r, t) && (minha(r) || (!r.profissional_id && !aberta))) || null; };",
+    'const podeDe = (x, t, oferta) => !regraDe(x, t, oferta);',
+    'const podeComecar = (t) => ORDEM.some((x) => podeDe(x, t, false));',
+    'const podeOferecer = (t) => ORDEM.some((x) => podeDe(x, t, true));',
+    '// a regra que barra (para dizer o motivo): a da primeira da ordem, quando nenhuma pode',
+    'const regraQueBarra = (t) => (podeComecar(t) ? null : regraDe(ORDEM[0], t, false));',
+  ].join('\n'));
+  // o que a IA oferece (o quadro, os 2 horários, o primeiro livre do período) conta o "evita"; o horário exato que a cliente pede, não
+  t('|| !podeComecar(x)) continue;', '|| !podeOferecer(x)) continue;');
+  t('if (livre(x, x.plus({ minutes: p.dur }))) return x;', 'if (livreOferta(x, x.plus({ minutes: p.dur }))) return x;');
+  t('if (!podeComecar(t) || periodoFechado(t)) continue;', 'if (!podeOferecer(t) || periodoFechado(t)) continue;');
+  t('if (livre(t, t.plus({ minutes: p.dur }))', 'if (livreOferta(t, t.plus({ minutes: p.dur }))');
+  t('while (x < y && (!podeComecar(x) || periodoFechado(x)))', 'while (x < y && (!podeOferecer(x) || periodoFechado(x)))');
+  // o texto das regras do dia: só as de quem está na ordem, com o nome dela; "abre" não aparece; "evita" diz que vale se a cliente pedir
+  t('const motivoRegra = (t) =>', [
+    "const textoRegraDona = (r) => (r.profissional ? 'só da ' + r.profissional + ', ' : '') + textoRegra(r).replace(': não começa horário ', r.tipo === 'evita' ? ': não oferece começo de horário (se a cliente pedir esse horário exato, confira e pode) ' : ': não começa horário ');",
+    'const motivoRegra = (t) =>',
+  ].join('\n'));
+  t("'é regra da dona (' + textoRegra(regraQueBarra(t)) + ')'", "'é regra da dona (' + textoRegraDona(regraQueBarra(t)) + ')'");
+  t('const hs = REGRAS_HORA.filter((r) => (', "const hs = REGRAS_HORA.filter((r) => r.tipo !== 'abre' && (!r.profissional_id || ORDEM.some((x) => x.id === r.profissional_id)) && (");
+  t(').map(textoRegra);', ').map(textoRegraDona);');
+  t('nunca ofereça início fora deles, nem se a cliente insistir', 'nunca ofereça início fora deles; horário exato que a cliente pedir, confira com consultar_horarios_livres');
   t('const res = ocupados.filter(([x, y]) => x < b && y > a)', 'const res = ocupadosQuadro().filter(([x, y]) => x < b && y > a)');
   t("    else if (!livre(t, f)) motivo = 'já está ocupado';",
     // 25/11 (sexta 14h, 150 min, prova às 16h): "já está ocupado" sem ninguém às 14h confundiu a Caroline. Quando nada começa

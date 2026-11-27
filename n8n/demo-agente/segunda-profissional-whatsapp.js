@@ -39,7 +39,7 @@ module.exports = ({ node, workflow: W, assistenteWorkflow: A, ferramentasWorkflo
   const JA_RECEBE = loja.avisos_equipe ? 'Ela já recebe sozinha, na hora, cada horário marcado, mudado ou cancelado com ela, e, na noite antes de cada dia em que tem cliente, a agenda desse dia.' : '';
   const nomeDuda = JSON.stringify(sp.nome);
   trocarNo(A, 'Contexto', "agora: '[' + quandoFoi(agora) + ']'",
-    "agora: '[' + quandoFoi(agora) + ']' + ($('Extrair dados').first().json.numero === '" + D + "' ? ' (QUEM ESCREVE AGORA É A ' + " + nomeDuda + ".toUpperCase() + ', que também atende no studio, e não a ' + " + JSON.stringify(loja.dona) + " + ': chame-a de ' + " + nomeDuda + " + '. O que ela marcar fica na agenda dela. " + (JA_RECEBE ? JA_RECEBE + ' ' : '') + "Regra e resposta da loja só a ' + " + JSON.stringify(loja.dona) + " + ' muda.)' : '')");
+    "agora: '[' + quandoFoi(agora) + ']' + ($('Extrair dados').first().json.numero === '" + D + "' ? ' (QUEM ESCREVE AGORA É A ' + " + nomeDuda + ".toUpperCase() + ', que também atende no studio, e não a ' + " + JSON.stringify(loja.dona) + " + ': chame-a de ' + " + nomeDuda + " + '. O que ela marcar fica na agenda dela. " + (JA_RECEBE ? JA_RECEBE + ' ' : '') + "Ela manda na agenda dela e na IA como a ' + " + JSON.stringify(loja.dona) + " + ': regra de quando a IA marca que ela pedir vale só para a agenda dela; regra e resposta que ela gravar ficam com o nome dela, e ela só troca ou tira as dela.)' : '')");
 
   // 3. a assistente marca na agenda da profissional certa (supabase/061): marcar_horario passa a chamar
   //    n8n_assistente_marcar_horario_prof, que confere conflito só com a mesma profissional e grava a profissional
@@ -56,11 +56,16 @@ module.exports = ({ node, workflow: W, assistenteWorkflow: A, ferramentasWorkflo
     "return /dud|eduard/.test(q) ? '" + sp.id + "' : /carol/.test(q) ? '" + sp.principal_id + "' : null; })();\n";
   const DE_INI = "let funcao, args, enviar = false;";
   if (montar.parameters.jsCode.split(DE_INI).length !== 2) throw new Error('segunda-profissional-whatsapp: o começo do "Montar chamada" mudou');
-  // 26/11: a Duda pediu "toda cliente de dezembro, tem como você me avisar" e a assistente trocou uma regra da loja (a 10)
-  // e prometeu um aviso que nada fazia. Regra e resposta da loja só a dona muda; a Duda ouve o que já acontece.
-  const SO_DONA = "if (['guardar_regra', 'tirar_regra', 'ensinar_resposta', 'tirar_resposta'].includes(v('acao')) && v('pedido_por') === '" + D + "') " +
-    "return [{ json: { erro: 'NÃO GUARDADO: regra e resposta da loja só a " + loja.dona + " muda. Diga isso à " + sp.nome + " em uma linha, sem prometer nada." +
-    (JA_RECEBE ? " Se ela queria saber dos horários dela: " + JA_RECEBE.replace('Ela já recebe sozinha', 'ela já recebe sozinha') : '') + "' } }];\n";
+  // 27/11 (supabase/084, pedido do Victor): a Duda manda na agenda dela e na configuração da IA como a Caroline. Ela grava regra
+  // e resposta como a dona; o que ela grava fica com o nome dela e ela só troca ou tira o que é dela (o banco confere quem pede).
+  // (Isto desfaz a trava de 26/11, que não deixava a Duda gravar nada.)
+  const SO_DONA = '';
+  for (const [de, para] of [["funcao = 'n8n_assistente_guardar_regra_v2';", "funcao = 'n8n_assistente_guardar_regra_v3';"],
+    ["funcao = 'n8n_assistente_tirar_regra';", "funcao = 'n8n_assistente_tirar_regra_v2';"],
+    ["funcao = 'n8n_assistente_tirar_resposta';", "funcao = 'n8n_assistente_tirar_resposta_v2';"]]) {
+    if (montar.parameters.jsCode.split(de).length !== 2) throw new Error('segunda-profissional-whatsapp: "Montar chamada" mudou (' + de + ')');
+    montar.parameters.jsCode = montar.parameters.jsCode.replace(de, () => para);
+  }
   montar.parameters.jsCode = montar.parameters.jsCode
     .replace(DE_INI, () => DE_INI + '\n' + PROF_JS + SO_DONA)
     .replace(DE_F, () => "funcao = 'n8n_assistente_marcar_horario_prof';")

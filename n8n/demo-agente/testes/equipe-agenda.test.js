@@ -314,3 +314,67 @@ test('serviço da profissional: a Caroline cheia, a IA diz que alongamento é co
     assert.doesNotMatch(r.resposta, /atendida pela/);
   }
 });
+
+// 27/11 (supabase/084): "a Duda precisa ter o mesmo controle que a Caroline sobre a agenda dela"
+const KDIA = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'][DIA.weekday];
+const comRegras = (extra) => ({ config: { ...CONFIG.config, ...extra } });
+const DA_CAROL = { profissional_id: C, profissional: 'Caroline' }, DA_DUDA = { profissional_id: D, profissional: 'Duda' };
+
+test('084: regra da Caroline (antes das 11h) não fecha a manhã da Duda; com a Caroline pedida, vale', () => {
+  const config = comRegras({ ia_horas: [{ dias: [KDIA], de: '00:00', ate: '11:00', ...DA_CAROL }] });
+  assert.match(oferta(consultar({}, { config })), /^8h com a Duda/);
+  const carol = oferta(consultar({ profissional: 'Caroline' }, { config }));
+  assert.doesNotMatch(carol, /^8h|^9h|^10h/);
+  assert.match(consultar({ data: isoH(9), profissional: 'Caroline' }, { config }).resposta, /regra da dona \(só da Caroline/);
+  assert.match(consultar({ data: isoH(9) }, { config }).resposta, /^LIVRE: .* com a Duda/);
+});
+
+test('084: "evita" da Duda (8h30): a IA não oferece 8h30 com ela, mas a cliente que pede 8h30 consegue', () => {
+  const config = comRegras({ ia_horas: [{ dias: [], de: '08:30', ate: '09:00', tipo: 'evita', ...DA_DUDA }] });
+  // a Duda com algo até 8h30: sem a regra a IA ofereceria 8h30 com ela
+  const ocupados = [ag(D, 6, 8)];
+  const sem = oferta(consultar({}, { ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }));
+  assert.match(sem, /^8h30 com a Duda/);
+  const com = oferta(consultar({}, { config, ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }));
+  assert.doesNotMatch(com, /8h30 com a Duda/);
+  // pedido exato de 8h30: livre com a Duda, e cria com ela
+  assert.match(consultar({ data: isoH(8, 30) }, { config, ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }).resposta, /^LIVRE: .* com a Duda/);
+  assert.strictEqual(criar(8, { data_hora_inicio: isoH(8, 30), profissional: 'Duda' }, { config, ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }).profissional_id, D);
+});
+
+test('084: regra do studio fecha as duas; o "abre" da Duda reabre só para ela', () => {
+  const studio = { dias: [], de: '00:00', ate: '10:00' };
+  const fecha = comRegras({ ia_horas: [studio] });
+  assert.doesNotMatch(oferta(consultar({}, { config: fecha })), /^8h|^9h/);
+  const abre = comRegras({ ia_horas: [studio, { dias: [], de: '08:00', ate: '10:00', tipo: 'abre', ...DA_DUDA }] });
+  assert.match(oferta(consultar({}, { config: abre })), /^8h com a Duda/);
+  assert.doesNotMatch(oferta(consultar({ profissional: 'Caroline' }, { config: abre })), /^8h|^9h/);
+});
+
+test('084: período por profissional: "tarde primeiro" da Caroline não muda a oferta da Duda', () => {
+  const config = comRegras({ ia_periodo: {}, ia_periodo_prof: { [C]: { [KDIA]: { primeiro: 'tarde', estrito: false } } } });
+  assert.match(oferta(consultar({}, { config })), /^8h com a Duda/);
+  const carol = oferta(consultar({ profissional: 'Caroline' }, { config }));
+  assert.match(carol, /^1[2-7]h/);
+  // o da Duda ganha do studio
+  const duda = comRegras({ ia_periodo: { [KDIA]: { primeiro: 'tarde', estrito: true } }, ia_periodo_prof: { [D]: { [KDIA]: { primeiro: 'manha', estrito: false } } } });
+  assert.match(oferta(consultar({}, { config: duda })), /^8h com a Duda/);
+});
+
+test('084: as regras do dia para a IA dizem de quem são e o "evita" vale se a cliente pedir', () => {
+  const config = comRegras({ ia_horas: [{ dias: [KDIA], de: '00:00', ate: '11:00', ...DA_CAROL }, { dias: [], de: '08:30', ate: '09:00', tipo: 'evita', ...DA_DUDA }] });
+  const r = consultar({}, { config }).resposta;
+  assert.match(r, /só da Caroline, .*não começa horário antes das 11:00/);
+  assert.match(r, /só da Duda, todos os dias: não oferece começo de horário \(se a cliente pedir esse horário exato, confira e pode\)/);
+  assert.doesNotMatch(r, /nem se a cliente insistir/);
+});
+
+test('084: remarcar respeita a regra de quem fica com o horário (a da Caroline não passa porque a Duda podia)', () => {
+  const config = comRegras({ ia_horas: [{ dias: [KDIA], de: '00:00', ate: '11:00', ...DA_CAROL }] });
+  const dela = { id: 'a1', ...ag(C, 14, 16, { observacoes: '', servicos: { nome: 'Manicure' } }) };
+  const r = rodar({ acao: 'remarcar', data_hora_nova: isoH(9) }, { config, ocupados: [ag(C, 14, 16)], daCliente: [dela], dela: C });
+  // a Caroline não pode às 9h: o horário passa para a Duda, que pode (ou diz a regra se a Caroline foi pedida)
+  assert.equal(r.profissional_id, D);
+  const pedida = rodar({ acao: 'remarcar', data_hora_nova: isoH(9), profissional: 'Caroline' }, { config, ocupados: [ag(C, 14, 16)], daCliente: [dela], dela: C });
+  assert.match(pedida.resposta, /^NÃO REMARCADO: o novo horário é regra da dona \(só da Caroline/);
+});
