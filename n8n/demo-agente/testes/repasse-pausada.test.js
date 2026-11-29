@@ -81,9 +81,11 @@ test('fluxo: com a IA parada, a mensagem vai para o repasse; com a IA ativa, seg
     'Repasse: mensagens', 'Repasse: até onde', 'Repasse: montar', 'Repasse: mandar?', 'Repasse: avisar a dona', 'Repasse: memória da assistente', 'Repasse: guardar até']);
   assert.strictEqual(W.connections['Repasse: mandar?'].main[1][0].node, 'Repasse: guardar até');
   for (const n of W.nodes.filter((x) => x.name.startsWith('Repasse: ') && /redis|httpRequest/.test(x.type))) assert.strictEqual(n.onError, 'continueRegularOutput', n.name);
-  // o código do nó, como o n8n roda
+  // o código do nó, como o n8n roda. Ele usa o relógio de verdade (Date.now()), então a pausa da cliente precisa vencer
+  // depois de agora: com a data fixa de CLI o teste quebrou sozinho em 25/11 às 09:21 UTC.
   const code = W.nodes.find((x) => x.name === 'Repasse: montar').parameters.jsCode;
-  const dados = { 'Repasse: cliente': [CLI], 'Repasse: mensagens': MS, 'Repasse: até onde': [{}], 'Repasse: número da dona': [{ alerta: '5566999990001' }] };
+  const pausada = { ...CLI, ia_pausada_ate: new Date(Date.now() + 12 * 3600e3).toISOString() };
+  const dados = { 'Repasse: cliente': [pausada], 'Repasse: mensagens': MS, 'Repasse: até onde': [{}], 'Repasse: número da dona': [{ alerta: '5566999990001' }] };
   const out = new Function('$', '$env', code)((n) => ({ first: () => ({ json: (dados[n] || [{}])[0] }), all: () => (dados[n] || []).map((json) => ({ json })) }), { ASSISTENTE_NUMEROS: '5566999990001' });
   assert.match(out[0].json.texto, /^\*Joana Souza\* respondeu: «Vou pagar no Pix/);
   assert.deepStrictEqual(new Function('$', '$env', code)(() => { throw new Error('x'); }, {}), []);
