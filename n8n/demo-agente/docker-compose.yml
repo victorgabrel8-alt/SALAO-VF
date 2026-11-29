@@ -55,7 +55,7 @@ services:
       DATABASE_CONNECTION_CLIENT_NAME: evolution_salao
       DATABASE_SAVE_DATA_INSTANCE: "true"
       DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
-      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
       DATABASE_SAVE_DATA_CONTACTS: "true"
       DATABASE_SAVE_DATA_CHATS: "true"
       # Cache (Redis db 6, separado do n8n que usa db 0)
