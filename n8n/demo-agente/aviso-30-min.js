@@ -1,16 +1,17 @@
 // Aviso de 30 min à Gleide (pedido do Victor, 28/11/2026): 30 minutos antes de cada horário da agenda a IA manda uma
-// mensagem para a dona com a cliente, a hora e o que ela quer. Se depois de alguns minutos ela ainda NÃO leu, o número
-// do salão liga no WhatsApp dela (toque sem voz, cai sozinho). Se leu, não liga.
+// mensagem para a dona com a cliente, a hora e o que ela quer. Se depois de alguns minutos ela ainda NÃO leu, vai uma
+// segunda mensagem curta de reforço. Se leu, não vai nada. (A ligação pelo WhatsApp ficou de fora: a Evolution 2.3.7
+// responde ao /call/offer mas não liga, e versão antiga põe o número do salão em risco. Victor, 29/11/2026.)
 //
 // A cada 1 min: lê os horários "agendado" que começam nos próximos 33 min e, para cada um (e cada número avisado):
 //   - ainda sem aviso                          -> manda a mensagem e guarda o id dela no Redis (aviso30:<agendamento>:<número>)
-//   - aviso mandado há espera_min ou mais      -> pergunta à Evolution o status da mensagem: lida = fim; não lida = liga, fim
+//   - aviso mandado há espera_min ou mais      -> pergunta à Evolution o status da mensagem: lida = fim; não lida = reforço, fim
 // Horário marcado em cima da hora (menos de 30 min) recebe o aviso na hora.
 // Precisa de DATABASE_SAVE_MESSAGE_UPDATE "true" na Evolution (é o que guarda entregue/lida). Se a dona desligar a
-// confirmação de leitura no WhatsApp dela, nunca aparece "lida" e a ligação toca sempre.
+// confirmação de leitura no WhatsApp dela, nunca aparece "lida" e o reforço vai sempre.
 //
 // Liga e desliga no banco, sem publicar de novo:
-//   empresas.config.aviso_30min = { "ligado": true, "numeros": ["5566…"], "espera_min": 5, "toque_seg": 15 }
+//   empresas.config.aviso_30min = { "ligado": true, "numeros": ["5566…"], "espera_min": 5 }
 //   numeros vazio = os números da assistente (a dona). Para testar, pôr só o número do Victor.
 //
 // Uso (em n8n/demo-agente):  node aviso-30-min.js            -> gera workflow-aviso-30-min.json
@@ -60,8 +61,9 @@ for (const a of $('Agendamentos').all().map((i) => i.json).filter((x) => x && x.
     online ? 'É por ligação: é você quem liga para ela.' : '',
     tel ? 'Falar com ela: https://wa.me/' + tel : '',
   ].filter(Boolean);
-  for (const numero of numeros) saida.push({ json: { chave: '${PREFIXO}:' + a.id + ':' + numero, numero, minutos, texto: linhas.join('\n'),
-    espera_min: Number(cfg.espera_min) > 0 ? Number(cfg.espera_min) : 5, toque_seg: Number(cfg.toque_seg) > 0 ? Number(cfg.toque_seg) : 15 } });
+  const reforco = 'Você ainda não viu o aviso: ' + nome + ' (' + servico + ') às ' + hora + ', daqui a ' + minutos + ' min.';
+  for (const numero of numeros) saida.push({ json: { chave: '${PREFIXO}:' + a.id + ':' + numero, numero, minutos, texto: linhas.join('\n'), reforco,
+    espera_min: Number(cfg.espera_min) > 0 ? Number(cfg.espera_min) : 5 } });
 }
 return saida;
 `;
@@ -117,24 +119,24 @@ const workflow = {
     node('Guardar: mandou', 'n8n-nodes-base.redis', 1, [2420, -160], {
       operation: 'set', key: `={{ ${C}.chave }}`, value: "={{ JSON.stringify({ msgId: $json.key.id, em: Date.now() }) }}", keyType: 'string', expire: true, ttl: 10800,
     }, { credentials: REDIS }),
-    // ---- 2. leu? se não, liga ----
+    // ---- 2. leu? se não, reforço ----
     node('Status da mensagem', 'n8n-nodes-base.httpRequest', 4.2, [1760, 160], {
       method: 'POST', url: '={{ $env.EVOLUTION_URL }}/chat/findMessages/{{ $env.EVOLUTION_INSTANCE }}',
       sendHeaders: true, headerParameters: evoHeaders, sendBody: true, specifyBody: 'json',
       jsonBody: `={{ JSON.stringify({ where: { key: { id: ${C}.msgId } }, limit: 1 }) }}`, options: { timeout: 30000 },
     }, { onError: 'continueRegularOutput', alwaysOutputData: true }),
-    // lida (ou áudio ouvido). Sem resposta da Evolution não dá para saber: liga (melhor tocar do que ela perder o horário)
+    // lida (ou áudio ouvido). Sem resposta da Evolution não dá para saber: reforça (melhor repetir do que ela perder o horário)
     se('Leu?', [1980, 160], "={{ [].concat($json.messages?.records?.[0]?.MessageUpdate || []).some((u) => ['READ', 'PLAYED'].includes(String(u.status))) }}"),
     node('Guardar: leu', 'n8n-nodes-base.redis', 1, [2200, 60], {
       operation: 'set', key: `={{ ${C}.chave }}`, value: `={{ JSON.stringify({ msgId: ${C}.msgId, em: ${C}.em, fim: 'leu' }) }}`, keyType: 'string', expire: true, ttl: 10800,
     }, { credentials: REDIS }),
-    node('Guardar: ligou', 'n8n-nodes-base.redis', 1, [2200, 260], {
-      operation: 'set', key: `={{ ${C}.chave }}`, value: `={{ JSON.stringify({ msgId: ${C}.msgId, em: ${C}.em, fim: 'ligou' }) }}`, keyType: 'string', expire: true, ttl: 10800,
+    node('Guardar: reforçou', 'n8n-nodes-base.redis', 1, [2200, 260], {
+      operation: 'set', key: `={{ ${C}.chave }}`, value: `={{ JSON.stringify({ msgId: ${C}.msgId, em: ${C}.em, fim: 'reforcou' }) }}`, keyType: 'string', expire: true, ttl: 10800,
     }, { credentials: REDIS }),
-    node('Ligar', 'n8n-nodes-base.httpRequest', 4.2, [2420, 260], {
-      method: 'POST', url: '={{ $env.EVOLUTION_URL }}/call/offer/{{ $env.EVOLUTION_INSTANCE }}',
+    node('Mandar reforço', 'n8n-nodes-base.httpRequest', 4.2, [2420, 260], {
+      method: 'POST', url: '={{ $env.EVOLUTION_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}',
       sendHeaders: true, headerParameters: evoHeaders, sendBody: true, specifyBody: 'json',
-      jsonBody: `={{ JSON.stringify({ number: ${C}.numero, isVideo: false, callDuration: ${C}.toque_seg }) }}`, options: { timeout: 60000 },
+      jsonBody: `={{ JSON.stringify({ number: ${C}.numero, text: ${C}.reforco }) }}`, options: { timeout: 30000 },
     }, { onError: 'continueRegularOutput', alwaysOutputData: true }),
   ],
   connections: {
@@ -150,8 +152,8 @@ const workflow = {
     'Mandar mensagem': main('Mandou?'),
     'Mandou?': ramos('Guardar: mandou', null),
     'Status da mensagem': main('Leu?'),
-    'Leu?': ramos('Guardar: leu', 'Guardar: ligou'),
-    'Guardar: ligou': main('Ligar'),
+    'Leu?': ramos('Guardar: leu', 'Guardar: reforçou'),
+    'Guardar: reforçou': main('Mandar reforço'),
   },
   settings: { executionOrder: 'v1', timezone: 'America/Cuiaba', saveDataSuccessExecution: 'none' },
 };
