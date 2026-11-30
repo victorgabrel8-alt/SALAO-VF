@@ -114,6 +114,7 @@
   "resumo_noite": "18:00",
   "conferente": "ligado",
   "assistente_consertos": true,
+  "assistente_29_11": true,
   "confirmou_presenca": true,
   "segunda_profissional": {
     "id": "195862b8-efdc-4087-a653-083fdf7e0c35",

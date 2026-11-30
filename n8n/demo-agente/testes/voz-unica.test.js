@@ -37,10 +37,10 @@ test('avisar_cliente remarcação sem texto: o pedido sai do horário, com motiv
   const r = rodar('Voz: preparar', {
     'Recebe pedido da assistente': [{ acao: 'avisar_cliente' }],
     'Montar chamada': [{ args: { p_agendamento_id: 'a-gab', p_tipo: 'remarcacao', p_texto: null } }],
-    'Voz: quem é': [{ inicio: '2026-11-28T18:00:00+00:00', status: 'agendado', observacoes: '', cliente: { id: 'c-gab', nome: 'Gabriela Marçal' } }],
+    'Voz: quem é': [{ inicio: '2027-11-27T18:00:00+00:00', status: 'agendado', observacoes: '', cliente: { id: 'c-gab', nome: 'Gabriela Marçal' } }],
     'Voz: conversa': [],
   });
-  assert.match(r.pedido, /a Caroline não vai conseguir atender sábado, 28\/11 às 14h por um motivo pessoal/);
+  assert.match(r.pedido, /a Caroline não vai conseguir atender sábado, 27\/11 às 14h por um motivo pessoal/);
   assert.match(r.instrucao, /Comece com o cumprimento/);
 });
 
