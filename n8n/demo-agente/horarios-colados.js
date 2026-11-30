@@ -24,7 +24,7 @@ module.exports = ({ agendaWorkflow: AG }) => {
     '    const f = x.plus({ minutes: p.dur });',
     '    const perto = (a, b) => { const d = a.diff(b, \'minutes\').minutes; return d >= 0 && d < PASSO_MIN; };',
     "    if (intervalos(x.startOf('day')).some(([a]) => perto(x, a))) return true;",
-    '    const prof = quem(x, f)[0];',
+    '    const prof = (typeof quemOferta === \x27function\x27 ? quemOferta : quem)(x, f)[0]; // 084: quem a IA oferece',
     '    return !!prof && prof.ocupados.some(([a, b]) => perto(x, b) || perto(a, f));',
     '  };',
     '  const colarPrimeiro = (v) => { const sim = v.filter(encosta); return sim.length ? [...sim, ...v.filter((x) => !encosta(x))] : v; };',

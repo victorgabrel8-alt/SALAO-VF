@@ -188,6 +188,8 @@
   "bloco_minutos": 150,
   "contexto_saidas": true,
   "oferta_sem_sinal": true,
+  "sinal_sempre": true,
+  "grade_horarios": true,
   "reparo_do_studio": true,
   "foto_endereco": true,
   "vaga_da_propria_cliente": true,
@@ -205,6 +207,7 @@
   "resumo_noite": "18:00",
   "conferente": "ligado",
   "assistente_consertos": true,
+  "assistente_29_11": true,
   "confirmou_presenca": true,
   "segunda_profissional": {
     "id": "7583f2c4-1977-427e-b383-4bc36cef8973",
@@ -222,6 +225,7 @@
   "bloqueio_por_profissional": true,
   "horarios_colados": true,
   "voz_unica": true,
+  "avisos_equipe": true,
   "pendencias_sem": [
     "atendimento_sem_status",
     "atraso_confirmar"

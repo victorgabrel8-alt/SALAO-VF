@@ -15,6 +15,9 @@
 //      mensagem entra na memória da IA de atendimento: quando a cliente responde, a IA sabe o que foi dito.
 // Texto ditado pela Caroline, endereço e chave Pix (ditado = sim) saem como estão. Se o Gemini falhar, segue o texto da
 // assistente, com as mesmas travas do envio.
+// 26/11: a Noelen recebeu, como estava, "Peça desculpas pelo erro e diga: ... Ofereça terça-feira (01/12) às 15:00, logo
+// após a Ingrid." (a assistente marcou ditado = sim num pedido). Texto com cara de instrução ("Peça", "Diga:", "Ofereça",
+// "fala pra ela") nunca sai como está: passa pela escrita mesmo com ditado = sim, e sem a escrita não sai.
 
 const fs = require('fs');
 const path = require('path');
@@ -61,6 +64,31 @@ module.exports = ({ node, ifNode, cond, ferramentasWorkflow: F, assistenteWorkfl
   const ARGS = "$('Montar chamada').first().json.args";
   const NADA = '00000000-0000-0000-0000-000000000000';
   const PEDIDO_IN = "$('Recebe pedido da assistente').first().json";
+  // texto com cara de instrução para quem escreve (não é mensagem para a cliente). Dois níveis:
+  //  - o texto da assistente (o pedido): a lista larga; na dúvida vai para a escrita, que reescreve sem perder nada;
+  //  - a mensagem que a escrita devolveu: só o que nunca é fala com a cliente ("Peça", "Ofereça", "Oferecer", "Diga:",
+  //    "a cliente", "pra ela"), porque barrar ali deixa a cliente sem resposta ("Mande uma foto" pode ser fala dela).
+  const ABRE = '(^|[.!?;:]\\s+|["“]\\s*)';
+  const FORTE = ABRE + '(pe[çc]a|ofere[çc]a|explique|reforce|agrade[çc]a|comece|sugira|convide|tranquilize|remarque|cancele|' +
+    'avisar|oferecer|dizer|perguntar|explicar|informar|mandar|sugerir|convidar|remarcar)\\b' +
+    '|\\b(diga|diz|fala|fale|manda|mande|pergunta|pergunte|avisa|avise|oferece|ofere[çc]a|explica|explique|informa|informe|confirme|ligue)\\s+(pra|para|a|à|com)\\s+(ela|cliente)\\b' +
+    '|\\b(à|a|da|na)\\s+cliente\\b|\\bdiga\\s*:';
+  const INSTRUCAO = FORTE + '|' + ABRE + '(diga|informe|pergunte|avise|mande|escreva|responda|confirme|ligue|fale|pedir|lembrar|falar|avisando)\\b';
+  const ehInstrucao = (expr, re = INSTRUCAO) => 'new RegExp(' + JSON.stringify(re) + ", 'i').test(String(" + expr + " || '').trim())";
+  // outra cliente pelo nome ("logo após a Ingrid", "depois da Ana"): sai do pedido antes da escrita e barra a mensagem que
+  // ainda trouxer (26/11: a escrita de teste repetiu "logo depois da Ingrid"). Quem atende e a própria cliente podem.
+  const OUTRA = String.raw`,?\s*(?:[Ll]ogo\s+)?(?:[Aa]p[oó]s|[Dd]epois|[Aa]ntes)\s+(?:d[ae]|[àa])\s+(?:cliente\s+)?([A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-zà-ÿ]+)`;
+  // (dias e serviços também começam com maiúscula: "antes da Sexta", "depois da Manutenção")
+  const PODE = JSON.stringify([loja.dona, ...(loja.dona_apelidos || []), 'Carol', (loja.segunda_profissional || {}).nome, 'Eduarda', 'Páscoa',
+    'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Semana', 'Prova', 'Hora', 'Manutenção', 'Aplicação', 'Remoção', 'Esmaltação', 'Avaliação', 'Black']
+    .filter(Boolean).map((x) => String(x).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()));
+  const OUTRA_JS = 'const sem_ac = (s) => String(s || \'\').normalize(\'NFD\').replace(/[\\u0300-\\u036f]/g, \'\').toLowerCase();\n' +
+    'const outraCliente = (texto, nomeDela) => { const re = new RegExp(' + JSON.stringify(OUTRA) + ', \'g\'); let x;\n' +
+    '  while ((x = re.exec(String(texto || \'\')))) { const n = sem_ac(x[1]); if (!' + PODE + '.includes(n) && !sem_ac(nomeDela).split(/\\s+/).includes(n)) return x; } return null; };\n';
+  // o mesmo teste numa linha, para a expressão do "Voz: escrever?" (ditado com nome de outra cliente passa pela escrita)
+  const temOutra = (expr) => '(() => { ' + OUTRA_JS.replace(/\n/g, ' ') + 'return !!outraCliente(' + expr + ", ''); })()";
+  // endereço, número e link têm de chegar iguais quando o pedido com endereço ou Pix passou pela escrita
+  const DADO = String.raw`\brua\b|\bavenida\b|\bav\.|maps\.|goo\.gl|maps\.app|\bpix\b|@|\bcnpj\b|\bcpf\b`;
 
   const PREPARAR = String.raw`
 const TZ = 'America/Cuiaba';
@@ -68,7 +96,8 @@ const e = $('Recebe pedido da assistente').first().json;
 const m = $('Montar chamada').first().json;
 const q = $('Voz: quem é').first().json || {};
 const cli = q.cliente || q;
-const nome = String(cli.nome || '').trim().split(/\s+/)[0];
+// nome sem letra (só emoji) não vira cumprimento (27/11: "Oi 🙌🏻 bom dia"): vale a primeira palavra com letra
+const nome = String(cli.nome || '').trim().split(/\s+/).find((w) => /[A-Za-zÀ-ÿ]{2}/.test(w)) || '';
 const ficha = String(cli.observacoes || '').replace(/\s+/g, ' ').trim().slice(0, 500);
 const quando = (s) => DateTime.fromISO(s).setZone(TZ).setLocale('pt-BR');
 const msgs = $('Voz: conversa').all().map((i) => i.json).filter((x) => x && x.criado_em).reverse();
@@ -76,9 +105,11 @@ const conversa = msgs.map((x) => quando(x.criado_em).toFormat('dd/LL HH:mm') + '
   String(x.conteudo || '[' + (x.tipo || 'mensagem') + ']').replace(/\s+/g, ' ').slice(0, 300)).join('\n');
 const hora = (d) => (d.minute ? d.toFormat("H'h'mm") : d.toFormat("H'h'"));
 let pedido = String(m.args.p_texto || '').trim();
+const pareceInstrucao = ${ehInstrucao('pedido')};
+${OUTRA_JS}for (let x = outraCliente(pedido, cli.nome); x; x = outraCliente(pedido, cli.nome)) pedido = pedido.slice(0, x.index) + pedido.slice(x.index + x[0].length);
 // avisar_cliente sem texto: o pedido sai do horário (remarcação: a Caroline não vai atender; aviso: o horário mudou)
-// endereço, link do mapa ou chave Pix: sai como está (o endereço já foi conferido no texto da assistente)
-if (/\brua\b|\bavenida\b|\bav\.|maps\.|goo\.gl|maps\.app|\bpix\b|@|\bcnpj\b|\bcpf\b/i.test(pedido)) return [{ json: { pular: true } }];
+// endereço, link do mapa ou chave Pix: sai como está (o endereço já foi conferido no texto da assistente), menos instrução
+if (!pareceInstrucao && /\brua\b|\bavenida\b|\bav\.|maps\.|goo\.gl|maps\.app|\bpix\b|@|\bcnpj\b|\bcpf\b/i.test(pedido)) return [{ json: { pular: true } }];
 // horário que já passou ou não está mais marcado: o banco recusa a remarcação; não gasta a escrita
 if (e.acao === 'avisar_cliente' && q.inicio && (q.status !== 'agendado' || DateTime.fromISO(q.inicio) < DateTime.now())) return [{ json: { pular: true } }];
 if (!pedido && e.acao === 'avisar_cliente' && q.inicio) {
@@ -109,11 +140,11 @@ const instrucao = [
   '',
   'Nesta mensagem:',
   '- Diga o que a Caroline pediu, com os dias, horas e serviços do pedido. Preço ou valor, só se estiver no pedido. Oferecer é perguntar se dá ("Tenho sábado às 14h, dá pra você?"): não escreva "encaixei", "marquei", "reservei" nem "garantido" se o pedido não diz que já está reservado. 🙏 só quando o pedido diz que ficou marcado ou reservado.',
-  '- O que a Caroline conta à assistente fica no studio: nunca diga o motivo dela (prova, compromisso, saúde, viagem, família) nem fale de outra cliente. Se ela não vai atender: diga que a Caroline não vai conseguir atender nesse horário por um motivo pessoal e ofereça remarcar.',
+  '- O que a Caroline conta à assistente fica no studio: nunca diga o motivo dela (prova, compromisso, saúde, viagem, família) nem fale de outra cliente (nem o nome, nem "depois da Fulana"). Se ela não vai atender: diga que a Caroline não vai conseguir atender nesse horário por um motivo pessoal e ofereça remarcar.',
   '- A Caroline aparece como "a Caroline"; o studio é "a gente". Nunca escreva como se fosse ela ("eu não vou conseguir", "minha prova").',
   '- Um parágrafo só (sai numa mensagem).',
   '- ' + (ultima && ultima.hasSame(hoje, 'day') ? 'A conversa de hoje já começou: sem cumprimento.' : 'Comece com o cumprimento do jeito dela, uma vez, com ' + (hoje.hour < 12 ? 'bom dia' : hoje.hour < 18 ? 'boa tarde' : 'boa noite') + '.'),
-  '- Leve em conta a conversa: não repita o que ela já recebeu e não ofereça o que ela já recusou. Se ela já disse algo que muda o pedido (avisou que não pode nesse dia, já marcou outro horário, pediu para não receber mensagem), não escreva a mensagem: responda só "CONFERIR: " e o que ela disse, em uma frase.',
+  '- Leve em conta a conversa: não repita o que ela já recebeu e não ofereça o que ela já recusou. Só quando ELA disse algo que contradiz o pedido (avisou que não pode nesse dia, já marcou outro horário depois desse pedido, pediu para não receber mensagem) não escreva a mensagem: responda só "CONFERIR: " e o que ela disse, em uma frase. O horário antigo dela que aparece na conversa (o "era" de uma mudança), ela ter dito que não vai marcar ou a conversa ter parado não impedem um aviso ou uma explicação que a Caroline pediu: escreva.',
   '- Não diga que é IA, sistema, robô ou assistente.',
   'Responda só com a mensagem (ou com o CONFERIR).',
 ].join('\n');
@@ -128,6 +159,17 @@ t = t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^["“«]+|["”»]+$/g, '').trim
 const conferir = /^CONFERIR\s*:?\s*/i.exec(t);
 if (conferir) return [{ json: { args, escrita: false, bloqueio: 'NÃO ENVIADO (nada chegou à cliente): a conversa com ela muda o pedido: ' +
   (t.slice(conferir[0].length).trim() || 'ela já respondeu algo sobre isso') + ' Conte isso à Caroline em uma linha e pergunte o que ela quer fazer.' } }];
+// instrução nunca chega à cliente: nem a escrita que saiu como instrução, nem o pedido cru quando o Gemini falhou (26/11, Noelen)
+if (t ? ${ehInstrucao('t', FORTE)} : ${ehInstrucao('m.args.p_texto')})
+  return [{ json: { args, escrita: false, bloqueio: 'NÃO ENVIADO (nada chegou à cliente): a mensagem para ela não ficou pronta. Chame de novo daqui a pouco, com o pedido da Caroline.' } }];
+// nem o nome de outra cliente ("logo depois da Ingrid"), escrito pela IA ou no texto da assistente
+${OUTRA_JS}const q = $('Voz: quem é').first().json || {};
+const outra = outraCliente(t || m.args.p_texto, (q.cliente || q).nome);
+if (outra) return [{ json: { args, escrita: false, bloqueio: 'NÃO ENVIADO (nada chegou à cliente): a mensagem citava outra cliente ("' + outra[0].replace(/^,?\s*/, '') + '"). Chame de novo sem falar de outra cliente.' } }];
+// pedido com endereço ou Pix que passou pela escrita (veio como instrução): números e links chegam iguais, senão não sai
+const orig = String(m.args.p_texto || '');
+if (t && /${DADO}/i.test(orig) && (orig.match(/https?:\/\/\S+|\d[\d.\-\/]{1,}/g) || []).some((k) => !t.includes(k.replace(/[.,;)]+$/, ''))))
+  return [{ json: { args, escrita: false, bloqueio: 'NÃO ENVIADO (nada chegou à cliente): o endereço ou a chave Pix mudou ao escrever. Mande só o endereço (ou a chave) com ditado = sim, sem instrução junto.' } }];
 // sem resposta do Gemini: segue com o texto da assistente (as travas do envio continuam valendo)
 if (t) args.p_texto = t;
 return [{ json: { args, escrita: !!t } }];`;
@@ -139,7 +181,7 @@ return [{ json: { args, escrita: !!t } }];`;
 
   F.nodes.push(
     ifNode('Voz: escrever?', [bx - 1320, by + 420], [cond('vz1',
-      `={{ ['chamar_cliente', 'avisar_cliente'].includes(${PEDIDO_IN}.acao) && !/^s/i.test(String(${PEDIDO_IN}.ditado || '')) && !!$('Montar chamada').first().json.args && !$('Montar chamada').first().json.erro && !$('Montar chamada').first().json.pergunte }}`,
+      `={{ ['chamar_cliente', 'avisar_cliente'].includes(${PEDIDO_IN}.acao) && (!/^s/i.test(String(${PEDIDO_IN}.ditado || '')) || ${ehInstrucao("($('Montar chamada').first().json.args || {}).p_texto")} || ${temOutra("($('Montar chamada').first().json.args || {}).p_texto")}) && !!$('Montar chamada').first().json.args && !$('Montar chamada').first().json.erro && !$('Montar chamada').first().json.pergunte }}`,
       { type: 'boolean', operation: 'true', singleValue: true })]),
     supaGet('Voz: quem é', QUEM_URL, [bx - 1100, by + 320]),
     supaGet('Voz: conversa', CONVERSA_URL, [bx - 880, by + 320]),

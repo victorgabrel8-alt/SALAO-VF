@@ -940,7 +940,7 @@ if (LOJA) {
   require('./cancelar-so-se-pediu.js')({ node, workflow, agendaWorkflow });
   if (LOJA.contexto_saidas) require('./contexto-saidas.js')({ workflow });
   // horário que a dona mandou oferecer: marca sem sinal e sem perguntar de novo (oferta-da-dona.js)
-  if (LOJA.oferta_sem_sinal && LOJA.sinal_pix && LOJA.contexto_saidas) require('./oferta-da-dona.js')({ workflow, agendaWorkflow });
+  if (LOJA.oferta_sem_sinal && LOJA.sinal_pix && LOJA.contexto_saidas) require('./oferta-da-dona.js')({ workflow, agendaWorkflow, sinalSempre: !!LOJA.sinal_sempre });
   // serviço feito aqui deu problema: a IA acolhe, avisa a dona e agenda o reparo sem sinal (reparo-do-studio.js)
   if (LOJA.reparo_do_studio && LOJA.oferta_sem_sinal && LOJA.sinal_pix && LOJA.contexto_saidas) require('./reparo-do-studio.js')({ workflow, agendaWorkflow, dona: LOJA.dona });
   // almoço que a IA não oferece, mas marca se a cliente pedir (almoco-flexivel.js)
@@ -989,6 +989,8 @@ if (LOJA) {
   if (LOJA.assistente_marcar) require('./assistente-marcar.js')({ assistenteWorkflow: assistente.assistenteWorkflow, ferramentasWorkflow: assistente.ferramentasWorkflow, minutos: LOJA.bloco_minutos });
   // resumo da agenda de amanhã, toda noite, para a dona (resumo-noite.js)
   if (LOJA.resumo_noite) require('./resumo-noite.js')({ faltasWorkflow: faltas.faltasWorkflow, hora: LOJA.resumo_noite, dona: LOJA.dona });
+  // 26/11: a Duda fica sabendo dos horários dela: aviso na hora e agenda de amanhã (avisos-da-equipe.js, supabase/082)
+  if (LOJA.avisos_equipe && LOJA.resumo_noite) require('./avisos-da-equipe.js')({ faltasWorkflow: faltas.faltasWorkflow });
   // lembrete da loja na véspera e 2 horas antes, com o texto dela (lembrete-loja.js)
   if (LOJA.lembrete_duplo) require('./lembrete-loja.js')({ faltasWorkflow: faltas.faltasWorkflow, loja: LOJA });
   // a assistente cobra menos a dona: cada pendência uma vez, juntas, nas horas da lista (pendencias-loja.js)
@@ -1044,8 +1046,12 @@ if (LOJA) {
   if (LOJA.bloqueio_por_profissional && LOJA.equipe) require('./bloqueio-por-profissional.js')({ agendaWorkflow, assistenteWorkflow: assistente.assistenteWorkflow, ferramentasWorkflow: assistente.ferramentasWorkflow });
   // 25/11: horários colados: nos 2 sugeridos, primeiro o que encosta numa cliente marcada (horarios-colados.js)
   if (LOJA.horarios_colados && LOJA.equipe) require('./horarios-colados.js')({ agendaWorkflow });
+  // 27/11: grade de horários por profissional e horário de dezembro (grade-de-horarios.js); depois de quem troca texto no Calcular
+  if (LOJA.grade_horarios && LOJA.equipe) require('./grade-de-horarios.js')({ agendaWorkflow });
   // 24/11: cópia ao Victor de cada dúvida e erro da IA e da assistente (copia-victor.js). Depois do Conferente e do pedido-numerado.
   if (LOJA.copia_victor) require('./copia-victor.js')({ workflow, perguntaWorkflow: pedidos.perguntaWorkflow, pausaWorkflow, assistenteWorkflow: assistente.assistenteWorkflow, numero: LOJA.copia_victor });
+  // 29/11: cancelar o horário certo, resposta de uma cliente não vira geral, confirmação presa, pendência resolvida, conversa guardada (assistente-29-11.js, supabase/086)
+  if (LOJA.assistente_29_11 && LOJA.assistente_consertos && LOJA.pedido_numerado) require('./assistente-29-11.js')({ node, ifNode, cond, workflow, assistenteWorkflow: assistente.assistenteWorkflow, ferramentasWorkflow: assistente.ferramentasWorkflow, faltasWorkflow: faltas.faltasWorkflow, pausaWorkflow, loja: LOJA });
   // 24/11: a assistente não pergunta "fulana veio?" (loja.json "pendencias_sem"); o sem baixa vai no resumo da noite.
   // Depois do pedido-numerado, que procura a linha da lista sem mudança (pendencias-loja.js).
   if (LOJA.pendencias_sem) require('./pendencias-loja.js').semTipos({ pendenciasWorkflow: assistente.pendenciasWorkflow, tipos: LOJA.pendencias_sem });

@@ -58,9 +58,10 @@ test('resumo das 18h: sem cliente amanhã, mas com horário sem baixa, sai só a
   assert.ok(r.length >= 1);
   const t = r[0].json.texto;
   assert.match(t, /🕒 \*Ainda sem baixa:\*/);
-  assert.match(t, /\d\d\/\d\d 16:00 {2}Vanessa Vargas \(Duda\)/);
+  // 29/11: a da Duda vai para a Duda (assistente-29-11.js) e a lista da Caroline não a traz
+  assert.doesNotMatch(t, /Vanessa|Duda/);
   assert.match(t, /hoje \d\d:\d\d {2}Dr Maila\n/); // da própria Caroline: sem "(Caroline)"
-  assert.match(t, /Se alguma faltou, me fala que eu anoto\./);
+  assert.match(t, /Me fala quem veio e quem faltou \(ou "todas vieram"\) que eu dou baixa\./);
   assert.doesNotMatch(t, /veio\?|Agenda de amanhã|Está tudo completo/);
 });
 

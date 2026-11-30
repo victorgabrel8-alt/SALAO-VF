@@ -51,6 +51,8 @@ module.exports = ({ workflow: W, agendaWorkflow: AG, assistenteWorkflow: A, ferr
     duracao_minutos: ia('duracao_minutos', 'Tempo do serviço em minutos, da lista SERVIÇOS E PREÇOS; dois serviços = a soma (gel pé e mão = 120)', 'number'),
     periodo: ia('periodo', 'manha, tarde ou qualquer (o que a Caroline ou a cliente disse; senão qualquer)'),
     profissional: ia('profissional', 'Caroline ou Duda, só se a Caroline disse com quem; senão vazio'),
+    // o serviço decide quem vem primeiro (alongamento com a Caroline, supabase/083)
+    servico: ia('servico', 'Serviço com o nome da lista SERVIÇOS E PREÇOS, se sabe; senão vazio'),
     telefone: ia('telefone', 'Telefone COMPLETO da cliente, o campo telefone de buscar_cliente (ex.: 5566996990777), nunca só o final'),
   };
   A.nodes.push(oferecer);
@@ -110,7 +112,8 @@ module.exports = ({ workflow: W, agendaWorkflow: AG, assistenteWorkflow: A, ferr
   // escolher (não só a hora do recado); se o recado fala em sinal ou Pix, cobra. Cliente que chega sozinha segue pagando.
   // O recado vale por 15 dias (a Shirley respondeu 4 dias depois; antes eram 72 h).
   trocarUma(achar(AG, 'Supabase: oferta da dona'), 'url', '$now.minus({ hours: 72 })', '$now.minus({ days: 15 })');
-  trocarUma(achar(AG, 'Montar agendamento'), 'jsCode',
+  // (27/11, sinal_sempre na oferta-da-dona.js: a oferta do salão não tira o sinal; aqui não há o que alargar)
+  if (!String(achar(AG, 'Montar agendamento').parameters.jsCode).includes('// sinal_sempre (27/11)')) trocarUma(achar(AG, 'Montar agendamento'), 'jsCode',
     'ofertaDaDona = avisos.some((t) => hora.test(t)) && !avisos.some((t) => /sinal|pix/.test(t));',
     'ofertaDaDona = avisos.some((t) => hora.test(t) || /hor[aá]rio|agend|marc|reserv|vaga|encaix/.test(t)) && !avisos.some((t) => /sinal|pix/.test(t));');
 

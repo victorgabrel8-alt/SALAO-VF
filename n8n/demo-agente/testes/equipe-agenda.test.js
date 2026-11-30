@@ -266,3 +266,187 @@ test('sem aviso quando a profissional dela tem o horário, quando ela pediu outr
 test('cliente da Caroline com a Caroline cheia: mesmo aviso, com o nome dela', () => {
   assert.match(consultar({}, { dela: C, ocupados: [ag(C, 8, 18)] }).resposta, /Esta cliente é atendida pela Caroline/);
 });
+
+// 26/11 (supabase/083): "alongamentos para mim, a Eduarda tem pouca experiência ainda em alongamentos"
+const CAROL_AL = { ...CAROL, servicos_primeiro: ['alongamento'] };
+const EQ_AL = { equipe: [CAROL_AL, DUDA] };
+
+test('serviço da profissional: alongamento oferecido primeiro com a Caroline; gel continua com a Duda', () => {
+  const al = oferta(consultar({ servico: 'Manutenção de alongamento' }, EQ_AL));
+  assert.match(al, /com a Caroline/);
+  assert.doesNotMatch(al, /Duda/);
+  assert.match(oferta(consultar({ servico: 'Alongamento molde F1 – aplicação' }, EQ_AL)), /^8h com a Caroline/);
+  const gel = oferta(consultar({ servico: 'Esmaltação em gel' }, EQ_AL));
+  assert.match(gel, /com a Duda/);
+  assert.doesNotMatch(gel, /Caroline/);
+  // sem serviço na consulta: como antes (a preferida)
+  assert.doesNotMatch(oferta(consultar({}, EQ_AL)), /Caroline/);
+});
+
+test('serviço da profissional: vale também para cliente da Duda, sem o aviso de "atendida pela Duda"', () => {
+  const r = consultar({ servico: 'manutenção de alongamento' }, { ...EQ_AL, dela: D });
+  assert.match(oferta(r), /com a Caroline/);
+  assert.doesNotMatch(r.resposta, /atendida pela Duda/);
+});
+
+test('serviço da profissional: a Caroline cheia no dia, a Duda aparece', () => {
+  assert.match(oferta(consultar({ servico: 'Manutenção de alongamento' }, { ...EQ_AL, ocupados: [ag(C, 8, 18)] })), /com a Duda/);
+});
+
+test('serviço da profissional: criar alongamento com as duas livres fica com a Caroline; pedida pelo nome manda', () => {
+  assert.strictEqual(criar(9, { servico: 'Manutenção de alongamento' }, EQ_AL).profissional_id, C);
+  assert.strictEqual(criar(9, { servico: 'Manicure' }, EQ_AL).profissional_id, D);
+  assert.strictEqual(criar(9, { servico: 'Manutenção de alongamento', profissional: 'Duda' }, EQ_AL).profissional_id, D);
+});
+
+test('a consulta da IA leva o serviço', () => {
+  const ia = require('../lojas/carol/workflow-demo-salao.json').nodes.find((n) => n.name === 'consultar_horarios_livres').parameters.workflowInputs;
+  assert.match(ia.value.servico, /\$fromAI\('servico'/);
+  assert.strictEqual(ia.schema.find((s) => s.id === 'servico').removed, false);
+  assert.match(wf.nodes.find((n) => n.name === 'Supabase: equipe').parameters.url, /n8n_equipe_da_agenda_v2$/);
+});
+
+test('serviço da profissional: a Caroline cheia, a IA diz que alongamento é com ela e mostra o próximo dia dela', () => {
+  for (const dela of [null, D, C]) {
+    const r = consultar({ servico: 'Manutenção de alongamento' }, { ...EQ_AL, dela, ocupados: [ag(C, 8, 18)] });
+    assert.match(oferta(r) || r.resposta, /com a Duda/);
+    assert.match(r.resposta, /O serviço que esta cliente quer é feito pela Caroline/);
+    assert.doesNotMatch(r.resposta, /atendida pela/);
+  }
+});
+
+// 27/11 (supabase/084): "a Duda precisa ter o mesmo controle que a Caroline sobre a agenda dela"
+const KDIA = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'][DIA.weekday];
+const comRegras = (extra) => ({ config: { ...CONFIG.config, ...extra } });
+const DA_CAROL = { profissional_id: C, profissional: 'Caroline' }, DA_DUDA = { profissional_id: D, profissional: 'Duda' };
+
+test('084: regra da Caroline (antes das 11h) não fecha a manhã da Duda; com a Caroline pedida, vale', () => {
+  const config = comRegras({ ia_horas: [{ dias: [KDIA], de: '00:00', ate: '11:00', ...DA_CAROL }] });
+  assert.match(oferta(consultar({}, { config })), /^8h com a Duda/);
+  const carol = oferta(consultar({ profissional: 'Caroline' }, { config }));
+  assert.doesNotMatch(carol, /^8h|^9h|^10h/);
+  assert.match(consultar({ data: isoH(9), profissional: 'Caroline' }, { config }).resposta, /regra da dona \(só da Caroline/);
+  assert.match(consultar({ data: isoH(9) }, { config }).resposta, /^LIVRE: .* com a Duda/);
+});
+
+test('084: "evita" da Duda (8h30): a IA não oferece 8h30 com ela, mas a cliente que pede 8h30 consegue', () => {
+  const config = comRegras({ ia_horas: [{ dias: [], de: '08:30', ate: '09:00', tipo: 'evita', ...DA_DUDA }] });
+  // a Duda com algo até 8h30: sem a regra a IA ofereceria 8h30 com ela
+  const ocupados = [ag(D, 6, 8)];
+  const sem = oferta(consultar({}, { ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }));
+  assert.match(sem, /^8h30 com a Duda/);
+  const com = oferta(consultar({}, { config, ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }));
+  assert.doesNotMatch(com, /8h30 com a Duda/);
+  // pedido exato de 8h30: livre com a Duda, e cria com ela
+  assert.match(consultar({ data: isoH(8, 30) }, { config, ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }).resposta, /^LIVRE: .* com a Duda/);
+  assert.strictEqual(criar(8, { data_hora_inicio: isoH(8, 30), profissional: 'Duda' }, { config, ocupados: [{ ...ocupados[0], fim: hora(8, 30).toUTC().toISO() }] }).profissional_id, D);
+});
+
+test('084: regra do studio fecha as duas; o "abre" da Duda reabre só para ela', () => {
+  const studio = { dias: [], de: '00:00', ate: '10:00' };
+  const fecha = comRegras({ ia_horas: [studio] });
+  assert.doesNotMatch(oferta(consultar({}, { config: fecha })), /^8h|^9h/);
+  const abre = comRegras({ ia_horas: [studio, { dias: [], de: '08:00', ate: '10:00', tipo: 'abre', ...DA_DUDA }] });
+  assert.match(oferta(consultar({}, { config: abre })), /^8h com a Duda/);
+  assert.doesNotMatch(oferta(consultar({ profissional: 'Caroline' }, { config: abre })), /^8h|^9h/);
+});
+
+test('084: período por profissional: "tarde primeiro" da Caroline não muda a oferta da Duda', () => {
+  const config = comRegras({ ia_periodo: {}, ia_periodo_prof: { [C]: { [KDIA]: { primeiro: 'tarde', estrito: false } } } });
+  assert.match(oferta(consultar({}, { config })), /^8h com a Duda/);
+  const carol = oferta(consultar({ profissional: 'Caroline' }, { config }));
+  assert.match(carol, /^1[2-7]h/);
+  // o da Duda ganha do studio
+  const duda = comRegras({ ia_periodo: { [KDIA]: { primeiro: 'tarde', estrito: true } }, ia_periodo_prof: { [D]: { [KDIA]: { primeiro: 'manha', estrito: false } } } });
+  assert.match(oferta(consultar({}, { config: duda })), /^8h com a Duda/);
+});
+
+test('084: as regras do dia para a IA dizem de quem são e o "evita" vale se a cliente pedir', () => {
+  const config = comRegras({ ia_horas: [{ dias: [KDIA], de: '00:00', ate: '11:00', ...DA_CAROL }, { dias: [], de: '08:30', ate: '09:00', tipo: 'evita', ...DA_DUDA }] });
+  const r = consultar({}, { config }).resposta;
+  assert.match(r, /só da Caroline, .*não começa horário antes das 11:00/);
+  assert.match(r, /só da Duda, todos os dias: não oferece começo de horário \(se a cliente pedir esse horário exato, confira e pode\)/);
+  assert.doesNotMatch(r, /nem se a cliente insistir/);
+});
+
+test('084: remarcar respeita a regra de quem fica com o horário (a da Caroline não passa porque a Duda podia)', () => {
+  const config = comRegras({ ia_horas: [{ dias: [KDIA], de: '00:00', ate: '11:00', ...DA_CAROL }] });
+  const dela = { id: 'a1', ...ag(C, 14, 16, { observacoes: '', servicos: { nome: 'Manicure' } }) };
+  const r = rodar({ acao: 'remarcar', data_hora_nova: isoH(9) }, { config, ocupados: [ag(C, 14, 16)], daCliente: [dela], dela: C });
+  // a Caroline não pode às 9h: o horário passa para a Duda, que pode (ou diz a regra se a Caroline foi pedida)
+  assert.equal(r.profissional_id, D);
+  const pedida = rodar({ acao: 'remarcar', data_hora_nova: isoH(9), profissional: 'Caroline' }, { config, ocupados: [ag(C, 14, 16)], daCliente: [dela], dela: C });
+  assert.match(pedida.resposta, /^NÃO REMARCADO: o novo horário é regra da dona \(só da Caroline/);
+});
+
+// 27/11 (grade-de-horarios.js): "meu primeiro horário é 8h, depois 10h, 13h, 15h, 17h e 18h30; em dezembro até 22h"
+const ATE_2030 = { seg: '08:00-20:30', ter: '08:00-20:30', qua: '08:00-20:30', qui: '08:00-20:30', sex: '08:00-20:30', sab: '08:00-20:30', dom: '08:00-20:30' };
+const GRADE_C = { [C]: [{ dias: [], inicios: ['08:00', '10:00', '13:00', '15:00', '17:00', '18:30'] }] };
+const comGrade = (extra = {}) => ({ config: { config: { ...CONFIG.config, horario_funcionamento: ATE_2030, ia_grade_prof: GRADE_C, loja: { almoco_flexivel: { inicio: '12:00', fim: '13:00' } }, ...extra } } });
+
+test('grade: a IA oferece à Caroline só os começos dela (8h, 10h, 13h...)', () => {
+  const o = oferta(consultar({ profissional: 'Caroline' }, comGrade()));
+  assert.match(o, /^8h com a Caroline .* ou 13h com a Caroline/);
+  // com a Caroline das 8h às 10h, o próximo é 10h (antes, o bloco de 2h30 só deixava 10h30)
+  const r = oferta(consultar({ profissional: 'Caroline', periodo: 'manhã', duracao_minutos: 90 }, { ...comGrade(), ocupados: [ag(C, 8, 10)] }));
+  // serviço que não termina antes do almoço (12h) não cabe às 10h
+  assert.doesNotMatch(oferta(consultar({ profissional: 'Caroline', periodo: 'manhã', duracao_minutos: 150 }, { ...comGrade(), ocupados: [ag(C, 8, 10)] })), /^10h/);
+  assert.match(r, /^10h com a Caroline/);
+  // a Duda não tem grade: segue como antes
+  assert.match(oferta(consultar({}, comGrade())), /^8h com a Duda/);
+});
+
+test('grade: o horário que começa na grade ocupa até o próximo começo (ou o almoço), nunca menos que o serviço', () => {
+  const fimDe = (h, m, dur) => { const r = criar(h, { data_hora_inicio: isoH(h, m), profissional: 'Caroline', duracao_minutos: dur }, comGrade()); return r.evento ? DateTime.fromISO(r.evento.end.dateTime).setZone(TZ).toFormat('HH:mm') : JSON.stringify(r).slice(0, 200); };
+  assert.strictEqual(fimDe(8, 0, 60), '10:00');
+  assert.strictEqual(fimDe(10, 0, 60), '12:00');
+  assert.strictEqual(fimDe(17, 0, 60), '18:30');
+  assert.strictEqual(fimDe(18, 30, 105), '20:30'); // o último vai até o fim do expediente
+  // fora da grade (a cliente pediu): o bloco de sempre
+  assert.strictEqual(fimDe(9, 0, 60), '11:30');
+});
+
+test('grade: a cliente que pede um horário fora da grade consegue; 18h no fim do dia cabe (caso Antonia)', () => {
+  assert.match(consultar({ data: isoH(18), profissional: 'Caroline' }, comGrade()).resposta, /^LIVRE: .* com a Caroline/);
+  assert.match(consultar({ data: isoH(18, 30), profissional: 'Caroline', duracao_minutos: 90 }, comGrade()).resposta, /^LIVRE: .* com a Caroline/);
+});
+
+test('horário por período: em dezembro o expediente vai até as 22h (só estica)', () => {
+  const d = DIA.toISODate();
+  const dez = comGrade({ horario_periodos: [{ de_dia: d, ate_dia: d, fecha: '22:00' }], ia_grade_prof: { [C]: [{ inicios: ['08:00', '10:00', '13:00', '15:00', '17:00', '18:30', '20:00'] }] } });
+  assert.match(consultar({ data: isoH(20), profissional: 'Caroline', duracao_minutos: 90 }, dez).resposta, /^LIVRE: .* com a Caroline/);
+  assert.doesNotMatch(consultar({ data: isoH(20), profissional: 'Caroline', duracao_minutos: 90 }, comGrade()).resposta, /^LIVRE/);
+});
+
+test('29/11: a regra "último horário 18h30" da Caroline com data não derruba o 20h de dezembro; sem data derrubava', () => {
+  const d = DIA.toISODate();
+  const base = { horario_periodos: [{ de_dia: d, ate_dia: d, fecha: '22:00' }], ia_grade_prof: { [C]: [{ inicios: ['08:00', '10:00', '13:00', '15:00', '17:00', '18:30', '20:00'] }] } };
+  const regra = (datas) => ({ de: '19:00', ate: '24:00', dias: [], fala: 'O último horário de atendimento é às 18:30.', profissional: 'Caroline', profissional_id: C, ...datas });
+  const as20 = (ia_horas) => consultar({ data: isoH(20), profissional: 'Caroline', duracao_minutos: 90 }, comGrade({ ...base, ia_horas })).resposta;
+  // como ficou no banco: uma até a véspera de dezembro, outra a partir de janeiro
+  assert.match(as20([regra({ de_dia: null, ate_dia: DIA.minus({ days: 1 }).toISODate() }), regra({ de_dia: DIA.plus({ days: 31 }).toISODate(), ate_dia: null })]), /^LIVRE: .* com a Caroline/);
+  // como estava (sem data): o 20h não saía
+  assert.doesNotMatch(as20([regra({ de_dia: null, ate_dia: null })]), /^LIVRE/);
+});
+
+
+test('grade: cliente nova com a Duda cheia vai para a Caroline com o tempo da grade dela (8h até 10h)', () => {
+  const cheia = { ...comGrade(), ocupados: [ag(D, 8, 20)] };
+  const fim = (h) => { const r = criar(h, { duracao_minutos: 60 }, cheia); return r.evento ? DateTime.fromISO(r.evento.end.dateTime).setZone(TZ).toFormat('HH:mm') + ' ' + (r.profissional_id === C ? 'C' : 'D') : JSON.stringify(r).slice(0, 120); };
+  assert.strictEqual(fim(8), '10:00 C');
+  assert.strictEqual(fim(10), '12:00 C');
+  assert.match(oferta(consultar({ duracao_minutos: 60, periodo: 'manhã' }, { ...cheia, ocupados: [ag(D, 8, 20), ag(C, 8, 10)] })), /^10h com a Caroline/);
+});
+
+test('grade: lista de começos malformada é ignorada (a Caroline segue com oferta)', () => {
+  const ruim = { config: { config: { ...comGrade().config.config, ia_grade_prof: { [C]: [{ inicios: ['xx'] }] } } } };
+  assert.match(oferta(consultar({ profissional: 'Caroline' }, ruim)), /com a Caroline/);
+});
+
+
+test('grade: com o expediente até 20h30, a Duda (regra só dela a partir das 16h) segue até as 18h; a noite é da Caroline', () => {
+  const cfg = comGrade({ ia_horas: [{ dias: [], de: '16:00', ate: '24:00', profissional_id: D, profissional: 'Duda' }] });
+  assert.doesNotMatch(consultar({ data: isoH(16), profissional: 'Duda' }, cfg).resposta, /^LIVRE/);
+  assert.match(consultar({ data: isoH(15, 30), profissional: 'Duda' }, cfg).resposta, /^LIVRE: .* com a Duda/);
+  assert.match(consultar({ data: isoH(17), duracao_minutos: 60 }, cfg).resposta, /^LIVRE: .* com a Caroline/);
+});

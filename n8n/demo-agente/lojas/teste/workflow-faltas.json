@@ -1368,6 +1368,268 @@
       "onError": "continueRegularOutput"
     },
     {
+      "id": "e9a1b2c3-0000-4000-8000-000000000001",
+      "name": "Equipe: a cada 2 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        3000
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000002",
+      "name": "Equipe: avisos a mandar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        3000
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/n8n_avisos_equipe_para_mandar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_empresa_id: 'ff4b7937-1abb-4803-83c8-e0896d94fc9f' }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000004",
+      "name": "Equipe: um por um",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        3000
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => i.json).filter((x) => x && x.tel && x.texto).map((json) => ({ json }));"
+      }
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000003",
+      "name": "Equipe: mandar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        3000
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_URL }}/message/sendText/{{ 'oi-studio-ngcx' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.tel, text: $json.texto }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000005",
+      "name": "Equipe: tirar da fila",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        3000
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/n8n_avisos_equipe_enviado",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_id: $('Equipe: um por um').item.json.id, p_ok: !!($json.key && $json.key.id), p_resultado: $json.key && $json.key.id ? null : JSON.stringify($json.error || $json).slice(0, 300) }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000006",
+      "name": "Equipe: memória da assistente",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        3000
+      ],
+      "parameters": {
+        "operation": "push",
+        "list": "=teste:assistente:{{ $('Equipe: um por um').item.json.tel }}",
+        "messageData": "={{ JSON.stringify({ type: 'ai', data: { content: $('Equipe: um por um').item.json.texto, tool_calls: [], invalid_tool_calls: [], additional_kwargs: {}, response_metadata: {} } }) }}",
+        "tail": false
+      },
+      "credentials": {
+        "redis": {
+          "id": "bSZHOsNCSsDVJpK7",
+          "name": "Redis local"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000007",
+      "name": "Equipe: agenda de amanhã",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        3200
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/n8n_agenda_amanha_equipe",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_empresa_id: 'ff4b7937-1abb-4803-83c8-e0896d94fc9f' }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000008",
+      "name": "Equipe: agendas uma por uma",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        3200
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => i.json).filter((x) => x && x.tel && x.texto).map((json) => ({ json }));"
+      }
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-000000000009",
+      "name": "Equipe: mandar agenda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        3200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_URL }}/message/sendText/{{ 'oi-studio-ngcx' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.tel, text: $json.texto }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e9a1b2c3-0000-4000-8000-00000000000a",
+      "name": "Equipe: agenda na memória",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        960,
+        3200
+      ],
+      "parameters": {
+        "operation": "push",
+        "list": "=teste:assistente:{{ $('Equipe: agendas uma por uma').item.json.tel }}",
+        "messageData": "={{ JSON.stringify({ type: 'ai', data: { content: $('Equipe: agendas uma por uma').item.json.texto, tool_calls: [], invalid_tool_calls: [], additional_kwargs: {}, response_metadata: {} } }) }}",
+        "tail": false
+      },
+      "credentials": {
+        "redis": {
+          "id": "bSZHOsNCSsDVJpK7",
+          "name": "Redis local"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
       "id": "00000000-0000-4000-8000-000000000446",
       "name": "Lembretes: com quem",
       "type": "n8n-nodes-base.httpRequest",
@@ -2119,6 +2381,74 @@
       }
     },
     {
+      "id": "4dd0baf3-2abc-47d9-8e29-767e99db1349",
+      "name": "Trava de teste: Equipe: mandar",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        2880
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "trava1",
+              "leftValue": "={{ ['556699270860','556600000010','556600000011','556600000012','556600000013','556600000014','556600000015','556600000016','556600000017','556600000018','556600000019','556600000020','556600000021','556600000022','556600000023','556600000024','556600000025','556600000026','556600000027','556600000028','556600000029','556600000030','556600000031','556600000032','556600000033','556600000034','556600000035','556600000036','556600000037','556600000038','556600000039','556600000040','556600000041','556600000042','556600000043','556600000044','556600000045','556600000046','556600000047','556600000048','556600000049','556600000050','556600000051','556600000052','556600000053','556600000054','556600000055','556600000056','556600000057','556600000058','556600000059','556600000060','556600000061','556600000062','556600000063','556600000064','556600000065','556600000066','556600000067','556600000068','556600000069','556600000070','556600000071','556600000072','556600000073','556600000074','556600000075','556600000076','556600000077','556600000078','556600000079','556600000080','556600000081','556600000082','556600000083','556600000084','556600000085','556600000086','556600000087','556600000088','556600000089','556600000090','556600000091','556600000092','556600000093','556600000094','556600000095','556600000096','556600000097','556600000098','556600000099'].includes((() => { const d = String($json.tel || '').split('@')[0].replace(/\\D/g, ''); return /^55\\d{2}9\\d{8}$/.test(d) ? d.slice(0, 4) + d.slice(5) : d; })()) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "07cdc49c-0b90-463a-8cba-e3e1a86ce883",
+      "name": "Trava de teste: Equipe: mandar agenda",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        3080
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "trava1",
+              "leftValue": "={{ ['556699270860','556600000010','556600000011','556600000012','556600000013','556600000014','556600000015','556600000016','556600000017','556600000018','556600000019','556600000020','556600000021','556600000022','556600000023','556600000024','556600000025','556600000026','556600000027','556600000028','556600000029','556600000030','556600000031','556600000032','556600000033','556600000034','556600000035','556600000036','556600000037','556600000038','556600000039','556600000040','556600000041','556600000042','556600000043','556600000044','556600000045','556600000046','556600000047','556600000048','556600000049','556600000050','556600000051','556600000052','556600000053','556600000054','556600000055','556600000056','556600000057','556600000058','556600000059','556600000060','556600000061','556600000062','556600000063','556600000064','556600000065','556600000066','556600000067','556600000068','556600000069','556600000070','556600000071','556600000072','556600000073','556600000074','556600000075','556600000076','556600000077','556600000078','556600000079','556600000080','556600000081','556600000082','556600000083','556600000084','556600000085','556600000086','556600000087','556600000088','556600000089','556600000090','556600000091','556600000092','556600000093','556600000094','556600000095','556600000096','556600000097','556600000098','556600000099'].includes((() => { const d = String($json.tel || '').split('@')[0].replace(/\\D/g, ''); return /^55\\d{2}9\\d{8}$/.test(d) ? d.slice(0, 4) + d.slice(5) : d; })()) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
       "id": "54edae80-a096-4d39-8b64-7fc14e49cf9d",
       "name": "Trava de teste: Mandar o voucher",
       "type": "n8n-nodes-base.if",
@@ -2633,6 +2963,11 @@
             "node": "Resumo: agenda de amanhã",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Equipe: agenda de amanhã",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -2708,6 +3043,94 @@
         [
           {
             "node": "Resumo: guardar na memória",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: a cada 2 min": {
+      "main": [
+        [
+          {
+            "node": "Equipe: avisos a mandar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: avisos a mandar": {
+      "main": [
+        [
+          {
+            "node": "Equipe: um por um",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: um por um": {
+      "main": [
+        [
+          {
+            "node": "Trava de teste: Equipe: mandar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: mandar": {
+      "main": [
+        [
+          {
+            "node": "Equipe: tirar da fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: tirar da fila": {
+      "main": [
+        [
+          {
+            "node": "Equipe: memória da assistente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: agenda de amanhã": {
+      "main": [
+        [
+          {
+            "node": "Equipe: agendas uma por uma",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: agendas uma por uma": {
+      "main": [
+        [
+          {
+            "node": "Trava de teste: Equipe: mandar agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Equipe: mandar agenda": {
+      "main": [
+        [
+          {
+            "node": "Equipe: agenda na memória",
             "type": "main",
             "index": 0
           }
@@ -2985,6 +3408,30 @@
         [
           {
             "node": "Resumo: mandar para a dona",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Trava de teste: Equipe: mandar": {
+      "main": [
+        [
+          {
+            "node": "Equipe: mandar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Trava de teste: Equipe: mandar agenda": {
+      "main": [
+        [
+          {
+            "node": "Equipe: mandar agenda",
             "type": "main",
             "index": 0
           }
