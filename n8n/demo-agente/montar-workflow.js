@@ -964,6 +964,8 @@ if (LOJA) {
   if (LOJA.copia_victor) require('./copia-victor.js')({ workflow, perguntaWorkflow: pedidos.perguntaWorkflow, pausaWorkflow, assistenteWorkflow: assistente.assistenteWorkflow, numero: LOJA.copia_victor });
   // 29/11: cancelar o horário certo, resposta de uma cliente não vira geral, confirmação presa, pendência resolvida, conversa guardada (assistente-29-11.js, supabase/086)
   if (LOJA.assistente_29_11 && LOJA.assistente_consertos && LOJA.pedido_numerado) require('./assistente-29-11.js')({ node, ifNode, cond, workflow, assistenteWorkflow: assistente.assistenteWorkflow, ferramentasWorkflow: assistente.ferramentasWorkflow, faltasWorkflow: faltas.faltasWorkflow, pausaWorkflow, loja: LOJA });
+  // 30/11: pergunta à dona com a data, não afirma o que não fez, travas respeitam a ordem dela, "assim mesmo" só com a hora dita (assistente-30-11.js)
+  if (LOJA.assistente_30_11 && LOJA.assistente_29_11 && LOJA.assistente_consertos && LOJA.pedido_numerado) require('./assistente-30-11.js')({ node, workflow, assistenteWorkflow: assistente.assistenteWorkflow, ferramentasWorkflow: assistente.ferramentasWorkflow, perguntaWorkflow: pedidos.perguntaWorkflow });
   // 24/11: a assistente não pergunta "fulana veio?" (loja.json "pendencias_sem"); o sem baixa vai no resumo da noite.
   // Depois do pedido-numerado, que procura a linha da lista sem mudança (pendencias-loja.js).
   if (LOJA.pendencias_sem) require('./pendencias-loja.js').semTipos({ pendenciasWorkflow: assistente.pendenciasWorkflow, tipos: LOJA.pendencias_sem });
