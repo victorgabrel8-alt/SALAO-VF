@@ -138,3 +138,38 @@ test('7. a conversa da assistente é guardada no banco, sem segurar a resposta',
   assert.strictEqual(corpo.p_resposta, '*Ana* marcada ✅');
   assert.strictEqual(corpo.p_ferramentas[0].t, 'marcar_horario');
 });
+
+// ---------- 8. baixas que acumulavam ----------
+const resumoNoite = (semBaixa, amanha = []) => {
+  const nos = { 'Resumo: agenda de amanhã': amanha, 'Resumo: config': [{ config: {} }], 'Resumo: ler Google': [{}], 'Resumo: sem baixa': semBaixa, 'Resumo: pedidos abertos': [{}] };
+  const $ = (n) => itens(nos[n] || [{}]);
+  return new Function('$', '$input', '$env', 'DateTime', achar(FALTAS, 'Resumo: montar').parameters.jsCode)($, itens([]), { ASSISTENTE_NUMEROS: '5593991144926' }, DateTime);
+};
+
+test('8. resumo da noite: a Caroline vê só as dela de hoje e de ontem; antigas viram uma linha; as da Duda não aparecem', { skip: !DateTime }, () => {
+  const agora = DateTime.now().setZone('America/Cuiaba');
+  const de = (dias, h, nome, prof) => ({ inicio: agora.startOf('day').minus({ days: dias }).set({ hour: h }).toISO(), clientes: { nome }, profissionais: { nome: prof } });
+  const amanha = [{ inicio: agora.plus({ days: 1 }).set({ hour: 14, minute: 0 }).toISO(), fim: agora.plus({ days: 1 }).set({ hour: 16, minute: 0 }).toISO(), clientes: { nome: 'Gleide' }, servicos: { nome: 'Pedicure' } }];
+  const t = resumoNoite([de(1, 7, 'Edinanda Instagran', 'Caroline'), de(1, 8, 'Patricia Grando', 'Duda'), de(2, 18, 'Juliana Stanghilin', 'Caroline'), de(5, 9, 'Fernanda Kelly', 'Caroline')], amanha)[0].json.texto;
+  assert.match(t, /ontem 07:00 {2}Edinanda Instagran/);
+  assert.doesNotMatch(t, /Patricia|Duda/);
+  assert.doesNotMatch(t, /Juliana|Fernanda/);
+  assert.match(t, /\+ 2 mais antigas sem baixa \(estão no app\)\./);
+  assert.match(t, /Me fala quem veio e quem faltou \(ou "todas vieram"\) que eu dou baixa\./);
+  assert.doesNotMatch(t, /Se alguma faltou/);
+  // só baixa antiga ou só da Duda, sem cliente amanhã: nada sai para a Caroline
+  assert.deepStrictEqual(resumoNoite([de(5, 9, 'Fernanda Kelly', 'Caroline'), de(0, 0, 'Andressa', 'Duda')]), []);
+});
+
+test('8. as baixas da Duda vão para a Duda, na hora do resumo; sem nada parado, nada sai', { skip: !DateTime }, () => {
+  const agora = DateTime.now().setZone('America/Cuiaba');
+  const montar = (lista) => new Function('$input', 'DateTime', achar(FALTAS, 'Baixas da Duda: montar').parameters.jsCode)(itens(lista), DateTime);
+  assert.deepStrictEqual(montar([{}]), []);
+  const r = montar([{ inicio: agora.startOf('day').minus({ days: 1 }).set({ hour: 13, minute: 30 }).toISO(), clientes: { nome: 'Andressa' } },
+    { inicio: agora.startOf('day').set({ hour: 0, minute: 30 }).toISO(), clientes: { nome: 'Patricia Grando Silva' } }]);
+  assert.strictEqual(r[0].json.tel, '5566992617636');
+  assert.strictEqual(r[0].json.texto, ['🕒 *Duda, sem baixa:*', 'ontem 13:30  Andressa', 'hoje 00:30  Patricia Grando', 'Me fala quem veio e quem faltou (ou "todas vieram") que eu dou baixa.'].join('\n'));
+  assert.ok(FALTAS.connections['Toda noite (resumo de amanhã)'].main[0].some((x) => x.node === 'Baixas da Duda: ler'));
+  assert.match(achar(FALTAS, 'Baixas da Duda: ler').parameters.url, /profissional_id=eq\.195862b8-efdc-4087-a653-083fdf7e0c35&status=eq\.agendado/);
+  assert.deepStrictEqual(FALTAS.connections['Baixas da Duda: mandar'].main[0].map((x) => x.node), ['Baixas da Duda: memória']);
+});

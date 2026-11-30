@@ -33,7 +33,7 @@ test('envio pelo número do studio, memória na conversa da assistente com a Dud
 });
 
 test('agenda de amanhã de cada uma sai junto do resumo da noite, sem depender do da dona', () => {
-  assert.deepStrictEqual(liga('Toda noite (resumo de amanhã)'), [['Resumo: agenda de amanhã', 'Equipe: agenda de amanhã']]);
+  assert.deepStrictEqual(liga('Toda noite (resumo de amanhã)'), [['Resumo: agenda de amanhã', 'Equipe: agenda de amanhã', 'Baixas da Duda: ler']]);
   assert.match(no('Equipe: agenda de amanhã').parameters.url, /rpc\/n8n_agenda_amanha_equipe$/);
   assert.deepStrictEqual(liga('Equipe: mandar agenda'), [['Equipe: agenda na memória']]);
 });

@@ -151,4 +151,61 @@ module.exports = ({ node, ifNode, cond, workflow: W, assistenteWorkflow: A, ferr
     options: { timeout: 10000 },
   }, { onError: 'continueRegularOutput', alwaysOutputData: true, executeOnce: true }));
   A.connections['Conferir resposta'].main[0].push({ node: 'Guardar a conversa', type: 'main', index: 0 });
+
+  // ---------- 8. baixas que acumulavam no resumo da noite ----------
+  // 29/11: a lista "Ainda sem baixa" crescia todo dia (5 horários há dois dias) e trazia as clientes da Duda para a
+  // Caroline. Dar baixa sozinha não dá: "veio" gera o voucher do gel para a cliente. Então: a dona vê só as de hoje e
+  // de ontem (as mais antigas viram uma linha com a quantidade), e as da outra profissional vão para ela, na mesma hora.
+  const montarResumo = FALTAS.nodes.find((x) => x.name === 'Resumo: montar');
+  if (montarResumo) {
+    const DELA = sp && sp.id && sp.telefone ? String(sp.nome || '').trim().split(/\s+/)[0] : '';
+    trocar(FALTAS, 'Resumo: montar', 'jsCode', 'if (!temAmanha && !semBaixa.length) return [];', [
+      'const DELA = ' + JSON.stringify(DELA.toLowerCase()) + ';',
+      "const minhas = semBaixa.filter((b) => !DELA || String(b.prof || '').trim().split(/\\s+/)[0].toLowerCase() !== DELA);",
+      'const recentes = minhas.filter((b) => b.ini >= hoje.minus({ days: 1 })), antigas = minhas.length - recentes.length;',
+      'if (!temAmanha && !recentes.length) return [];',
+    ].join('\n'));
+    trocar(FALTAS, 'Resumo: montar', 'jsCode', 'if (semBaixa.length) {', 'if (recentes.length || antigas) {');
+    trocar(FALTAS, 'Resumo: montar', 'jsCode', 'for (const b of semBaixa) linhas.push(', 'for (const b of recentes) linhas.push(');
+    trocar(FALTAS, 'Resumo: montar', 'jsCode', "linhas.push('Se alguma faltou, me fala que eu anoto.');",
+      "if (antigas) linhas.push('+ ' + antigas + (antigas === 1 ? ' mais antiga' : ' mais antigas') + ' sem baixa (estão no app).');\n" +
+      "  linhas.push('Me fala quem veio e quem faltou (ou \"todas vieram\") que eu dou baixa.');");
+
+    const modeloEnvio = FALTAS.nodes.find((x) => x.name === 'Equipe: mandar agenda');
+    const modeloMem = FALTAS.nodes.find((x) => x.name === 'Equipe: agenda na memória');
+    if (DELA && modeloEnvio && modeloMem) {
+      const gatilho = 'Toda noite (resumo de amanhã)';
+      if (!FALTAS.connections[gatilho]?.main?.[0]) throw new Error('assistente-29-11: o gatilho do resumo da noite mudou');
+      if (!JSON.stringify(modeloMem.parameters).includes('Equipe: agendas uma por uma')) throw new Error('assistente-29-11: a memória da agenda da equipe mudou');
+      const LER = 'Baixas da ' + sp.nome + ': ler', MONTAR = 'Baixas da ' + sp.nome + ': montar', MANDAR = 'Baixas da ' + sp.nome + ': mandar', MEM = 'Baixas da ' + sp.nome + ': memória';
+      const y = 3500;
+      const envio = JSON.parse(JSON.stringify(modeloEnvio)); envio.name = MANDAR; envio.id = '29110000-0000-4000-8000-000000000013'; envio.position = [720, y];
+      const mem = JSON.parse(JSON.stringify(modeloMem)); mem.name = MEM; mem.id = '29110000-0000-4000-8000-000000000014'; mem.position = [960, y];
+      mem.parameters = JSON.parse(JSON.stringify(mem.parameters).split('Equipe: agendas uma por uma').join(MONTAR));
+      FALTAS.nodes.push(
+        node(LER, 'n8n-nodes-base.httpRequest', 4.2, [240, y], {
+          method: 'GET',
+          // os horários dela que já começaram (há 30 min ou mais, até anteontem) e continuam "agendado"
+          url: "={{ $env.SUPABASE_URL }}/rest/v1/agendamentos?select=inicio,clientes(nome)&empresa_id=eq." + loja.empresa_id + '&profissional_id=eq.' + sp.id +
+            "&status=eq.agendado&order=inicio&inicio=gte.{{ $now.setZone('America/Cuiaba').startOf('day').minus({ days: 2 }).toUTC().toISO() }}&inicio=lt.{{ $now.minus({ minutes: 30 }).toUTC().toISO() }}",
+          sendHeaders: true, headerParameters: SUPA_H, options: { timeout: 15000 },
+        }, { alwaysOutputData: true, onError: 'continueRegularOutput', executeOnce: true }),
+        node(MONTAR, 'n8n-nodes-base.code', 2, [480, y], { jsCode: [
+          "const TZ = 'America/Cuiaba', NL = String.fromCharCode(10);",
+          "const hoje = DateTime.now().setZone(TZ).startOf('day');",
+          "const lista = $input.all().map((i) => i.json).filter((a) => a && a.inicio).map((a) => ({ ini: DateTime.fromISO(a.inicio).setZone(TZ), nome: (a.clientes && a.clientes.nome) || 'sem nome' })).sort((x, y) => x.ini - y.ini);",
+          'if (!lista.length) return [];',
+          "const curto = (n) => { const p = String(n).trim().split(/\\s+/); return p.slice(0, /^(d[aeo]s?|e)$/i.test(p[1] || '') ? 3 : 2).join(' '); };",
+          "const quando = (d) => (d >= hoje ? 'hoje' : d >= hoje.minus({ days: 1 }) ? 'ontem' : d.toFormat('dd/LL')) + ' ' + d.toFormat('HH:mm');",
+          "const texto = ['🕒 *" + sp.nome + ", sem baixa:*', ...lista.map((b) => quando(b.ini) + '  ' + curto(b.nome)), 'Me fala quem veio e quem faltou (ou \"todas vieram\") que eu dou baixa.'].join(NL);",
+          "return [{ json: { tel: '" + String(sp.telefone).replace(/\D/g, '') + "', texto } }];",
+        ].join('\n') }),
+        envio, mem,
+      );
+      FALTAS.connections[gatilho].main[0].push({ node: LER, type: 'main', index: 0 });
+      FALTAS.connections[LER] = { main: [[{ node: MONTAR, type: 'main', index: 0 }]] };
+      FALTAS.connections[MONTAR] = { main: [[{ node: MANDAR, type: 'main', index: 0 }]] };
+      FALTAS.connections[MANDAR] = { main: [[{ node: MEM, type: 'main', index: 0 }]] };
+    }
+  }
 };
