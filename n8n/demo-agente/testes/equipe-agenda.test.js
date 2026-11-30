@@ -418,6 +418,17 @@ test('horário por período: em dezembro o expediente vai até as 22h (só estic
   assert.doesNotMatch(consultar({ data: isoH(20), profissional: 'Caroline', duracao_minutos: 90 }, comGrade()).resposta, /^LIVRE/);
 });
 
+test('29/11: a regra "último horário 18h30" da Caroline com data não derruba o 20h de dezembro; sem data derrubava', () => {
+  const d = DIA.toISODate();
+  const base = { horario_periodos: [{ de_dia: d, ate_dia: d, fecha: '22:00' }], ia_grade_prof: { [C]: [{ inicios: ['08:00', '10:00', '13:00', '15:00', '17:00', '18:30', '20:00'] }] } };
+  const regra = (datas) => ({ de: '19:00', ate: '24:00', dias: [], fala: 'O último horário de atendimento é às 18:30.', profissional: 'Caroline', profissional_id: C, ...datas });
+  const as20 = (ia_horas) => consultar({ data: isoH(20), profissional: 'Caroline', duracao_minutos: 90 }, comGrade({ ...base, ia_horas })).resposta;
+  // como ficou no banco: uma até a véspera de dezembro, outra a partir de janeiro
+  assert.match(as20([regra({ de_dia: null, ate_dia: DIA.minus({ days: 1 }).toISODate() }), regra({ de_dia: DIA.plus({ days: 31 }).toISODate(), ate_dia: null })]), /^LIVRE: .* com a Caroline/);
+  // como estava (sem data): o 20h não saía
+  assert.doesNotMatch(as20([regra({ de_dia: null, ate_dia: null })]), /^LIVRE/);
+});
+
 
 test('grade: cliente nova com a Duda cheia vai para a Caroline com o tempo da grade dela (8h até 10h)', () => {
   const cheia = { ...comGrade(), ocupados: [ag(D, 8, 20)] };
