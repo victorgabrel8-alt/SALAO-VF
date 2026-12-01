@@ -125,6 +125,38 @@ module.exports = ({ node, workflow: W, assistenteWorkflow: A, ferramentasWorkflo
     "        return ditos.some((x) => Math.abs(x - n) < 1) || porExtenso ? n : null; })() };",
   ].join('\n'));
 
+  // ---------- 7. a dona autoriza uma ação pela pergunta da IA: alguém executa, e o repasse não diz que já fez ----------
+  // 30/11 (Andreia): IA perguntou "posso cancelar?", a dona respondeu "Pode sim", o repasse escreveu "já realizei o
+  // cancelamento" e nada foi cancelado: esse caminho só escreve a mensagem. A resposta que autoriza mexer num horário
+  // (cancelar, mudar, remarcar) segue para a assistente, que tem as ferramentas e as travas, como ordem da dona.
+  trocar(W, 'Pedido: preparar', 'jsCode', 'Não invente nada além do que a Gleide disse, ',
+    'Não invente nada além do que a Gleide disse, não diga que você já fez nada (cancelou, marcou, mudou): passe só a resposta dela, ');
+  trocar(W, 'Pedido: texto', 'jsCode', 'return [{ json: { ...p, texto: t } }];', [
+    '// assistente-30-11.js: o repasse só passa a resposta; texto que diz que já fez vira as palavras dela',
+    "if (p.tipo !== 'orcamento_cabelo' && /\\b(realizei|cancelei|desmarquei|marquei|agendei|remarquei|reagendei|mudei|alterei|troquei)\\b|\\b(est[áa]|foi|ficou|j[áa]) (cancelad|desmarcad|marcad|agendad|remarcad|alterad)/i.test(t)) t = 'Oi' + (p.nome ? ' ' + p.nome : '') + ', falei com a Gleide e ela respondeu: ' + p.resposta;",
+    'return [{ json: { ...p, texto: t } }];',
+  ].join('\n'));
+  const confirmarDona = W.nodes.find((n) => /^Pedido: confirmar à /.test(n.name));
+  const repassar = achar(W, 'Repassar para a assistente');
+  if (!confirmarDona || !W.connections[confirmarDona.name]?.main?.[0]) throw new Error('assistente-30-11: o fim do pedido mudou');
+  if (!String(repassar.parameters.jsonBody).includes("$('Webhook Evolution')")) throw new Error('assistente-30-11: o "Repassar para a assistente" mudou');
+  const [px, py] = confirmarDona.position;
+  const E_ACAO = "={{ (() => { const p = $('Pedido: preparar').first().json; if (p.tipo === 'orcamento_cabelo') return false; " +
+    "const n = (s) => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim(); const q = n(p.pergunta), r = n(p.resposta); " +
+    // só mexer em horário que já existe: horário novo quem marca com a cliente é a IA de atendimento
+    "return /\\b(cancel|desmarc|remarc|reagend|mudar|mude|mudo|trocar|troque|troco|alterar|altero|antecip|adiar)[a-z]*/.test(q) " +
+    "&& /^(pode|sim|ss\\b|isso|claro|ok|autorizo|faz|faca|cancela|desmarca|muda|troca|confirmo|perfeito|com certeza)/.test(r) && !/^(pode nao|sim mas|pode mas)/.test(r) && !/\\bnao\\b/.test(r.slice(0, 25)); })() }}";
+  const mandar = JSON.parse(JSON.stringify(repassar));
+  mandar.name = 'Pedido: mandar a assistente fazer'; mandar.id = '30110000-0000-4000-8000-000000000002'; mandar.position = [px + 440, py + 220]; mandar.onError = 'continueRegularOutput';
+  mandar.parameters.jsonBody = "={{ JSON.stringify((() => { const b = JSON.parse(JSON.stringify($('Webhook Evolution').first().json.body)); const p = $('Pedido: preparar').first().json; " +
+    "b.data.key.id = String(b.data.key.id) + '-acao'; b.data.messageType = 'conversation'; " +
+    "b.data.message = { conversation: 'A IA de atendimento me perguntou da cliente ' + (p.nome || '') + ' (telefone final ' + String(p.telefone || '').slice(-4) + '): «' + p.pergunta + '» Eu respondi: «' + p.resposta + '». Faz isso na agenda agora. Ela já recebeu a minha resposta: não manda outra mensagem pra ela.' }; return b; })()) }}";
+  W.nodes.push({ id: '30110000-0000-4000-8000-000000000001', name: 'Pedido: é ação na agenda?', type: 'n8n-nodes-base.if', typeVersion: 2.2, position: [px + 220, py + 220],
+    parameters: { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose', version: 2 },
+      conditions: [{ id: 'acao', leftValue: E_ACAO, rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }], combinator: 'and' }, options: {} } }, mandar);
+  W.connections[confirmarDona.name].main[0].push({ node: 'Pedido: é ação na agenda?', type: 'main', index: 0 });
+  W.connections['Pedido: é ação na agenda?'] = { main: [[{ node: 'Pedido: mandar a assistente fazer', type: 'main', index: 0 }], []] };
+
   // ---------- 6. emoji de enfeite fora do repasse da resposta dela à cliente ----------
   trocar(W, 'Pedido: texto', 'jsCode', "if (p.tipo === 'orcamento_cabelo') {",
     "t = t.replace(/[\\u{1F338}\\u2728\\u{1F485}\\u{1F496}\\u{1F497}\\u{1F31F}\\u{1FAE1}]/gu, '').replace(/ {2,}/g, ' ').trim();\nif (p.tipo === 'orcamento_cabelo') {");

@@ -158,12 +158,58 @@ test('6. o repasse da resposta dela à cliente sai sem emoji de enfeite', () => 
   assert.match(r, /não tem disponibilidade\./);
 });
 
-test('prompts: sem sinal só desta vez não marca a ficha; nome não achado vira pergunta; a IA não fala como a Caroline', () => {
+test('prompts: sem sinal dito pela Caroline vai para a ficha; nome não achado vira pergunta; a IA não fala como a Caroline', () => {
   const fs = require('fs'), path = require('path');
   const pa = fs.readFileSync(path.join(__dirname, '..', 'lojas', 'carol', 'prompt-assistente.txt'), 'utf8');
-  assert.match(pa, /Sem sinal só desta vez: só marque, sem sem_sinal\./);
-  assert.doesNotMatch(pa, /"não cobra sinal dela": sem_sinal na ficha, na mesma resposta/);
+  // 01/12 (Victor): o que a Caroline fala está falado; permuta fica anotada como permuta
+  assert.ok(pa.includes('Ela disse sem sinal ou permuta: sem_sinal na ficha (escreva "permuta" quando for)')); assert.ok(!pa.includes('só desta vez: só marque'));
   assert.match(pa, /Não achou o nome: pergunte quem é, não troque por outra\./);
   const pi = fs.readFileSync(path.join(__dirname, '..', 'lojas', 'carol', 'prompt-agente.md'), 'utf8');
   assert.match(pi, /fale "com a Caroline tenho…", nunca "comigo" nem "eu fiz"/);
+});
+
+// ---------- 01/12: a dona autoriza uma ação pela pergunta da IA e ninguém executava ----------
+// Caso real (30/11 16:38, Andreia): IA perguntou "Andreia diz que quarta 02/12 8h não é dela. Posso cancelar?", a Caroline
+// respondeu "Pode sim", o repasse escreveu "já realizei o cancelamento" e nada foi cancelado.
+const repasse = (escrito, pedido) => new Function('$', '$input', achar(IA, 'Pedido: texto').parameters.jsCode)(
+  (n) => itens({ 'Pedido: preparar': [pedido] }[n] || [{}]), itens([{ candidates: [{ content: { parts: [{ text: escrito }] } }] }]))[0].json.texto;
+const P36 = { tipo: 'pergunta', nome: 'Andreia', telefone: '556596818207', num: 36, pergunta: 'Andreia diz que quarta 02/12 8h não é dela. Posso cancelar?', resposta: 'Pode sim' };
+
+test('7. o repasse da resposta da dona não diz que já fez: vira as palavras dela', () => {
+  const t = repasse('Oi Andreia, confirmei com a Caroline e já realizei o cancelamento do horário de quarta-feira às 8h. 😊', P36);
+  assert.doesNotMatch(t, /realizei|cancelad|cancelei/i);
+  assert.match(t, /^Oi Andreia, falei com a Caroline e ela respondeu: Pode sim$/);
+  for (const dito of ['Oi Andreia! Seu horário foi cancelado.', 'Oi Andreia, já mudei seu horário pra quinta.', 'Pronto, desmarquei pra você!'])
+    assert.match(repasse(dito, P36), /^Oi Andreia, falei com a Caroline e ela respondeu: Pode sim$/, dito);
+  // resposta de informação continua saindo como o modelo escreveu
+  const info = 'Oi Fernanda, falei com a Carol e ela confirmou que foi ela mesma quem fez a sua unha.';
+  assert.strictEqual(repasse(info, { tipo: 'pergunta', nome: 'Fernanda', pergunta: 'Foi você quem fez a unha dela?', resposta: 'Sim fui eu que fiz a unha dela' }), info);
+  assert.match(achar(IA, 'Pedido: preparar').parameters.jsCode, /não diga que você já fez nada \(cancelou, marcou, mudou\)/);
+});
+
+test('7. resposta que autoriza mexer num horário (cancelar, mudar, remarcar) vai para a assistente executar', () => {
+  const se = achar(IA, 'Pedido: é ação na agenda?').parameters.conditions.conditions[0].leftValue;
+  const ehAcao = (pergunta, resposta, tipo = 'pergunta') => new Function('$', 'return (' + se.replace(/^=\{\{/, '').replace(/\}\}$/, '') + ');')((n) => itens([{ tipo, pergunta, resposta }]));
+  assert.strictEqual(ehAcao(P36.pergunta, 'Pode sim'), true);
+  assert.strictEqual(ehAcao('Pode mudar o horário da Gleide amanhã 14h de Pedicure para Pé e Mão?', 'Pode sim deixei reservado pra fazer os dois'), true);
+  assert.strictEqual(ehAcao('Ela pede pra remarcar de quinta pra sexta 15h. Pode?', 'sim'), true);
+  // ela negou, ou respondeu outra coisa: nada a executar
+  for (const r of ['Não', 'Não pode', 'Pode não', 'Lotado', 'Que dia em janeiro', 'Sim mas só de manhã']) assert.strictEqual(ehAcao(P36.pergunta, r), false, r);
+  // pergunta de informação ou de horário novo (quem marca com a cliente é a IA): não vai
+  assert.strictEqual(ehAcao('Pode fazer manutenção em cima da fibra de outra profissional sem remover?', 'Pode sim'), false);
+  assert.strictEqual(ehAcao('Pode fazer encaixe às 18h para manutenção e remoção?', 'Pode sim'), false);
+  assert.strictEqual(ehAcao('A Andreia Carvalho tem horário dia 10/12 às 13h? Não aparece aqui.', 'Sim'), false);
+  assert.strictEqual(ehAcao('Posso cancelar?', 'Pode sim', 'orcamento_cabelo'), false);
+  // sai depois de avisar a dona, e leva a pergunta e a resposta para a assistente como ordem dela
+  const confirmar = IA.nodes.find((n) => /^Pedido: confirmar à /.test(n.name)).name;
+  assert.ok(IA.connections[confirmar].main[0].some((x) => x.node === 'Pedido: é ação na agenda?'));
+  assert.deepStrictEqual(IA.connections['Pedido: é ação na agenda?'].main[0].map((x) => x.node), ['Pedido: mandar a assistente fazer']);
+  const corpo = achar(IA, 'Pedido: mandar a assistente fazer').parameters.jsonBody;
+  const b = new Function('$', 'return (' + corpo.replace(/^=\{\{/, '').replace(/\}\}$/, '') + ');')((n) => itens(n === 'Webhook Evolution'
+    ? [{ body: { event: 'messages.upsert', data: { key: { id: 'ABC', remoteJid: '559391144926@s.whatsapp.net', fromMe: false }, messageType: 'extendedTextMessage', message: { extendedTextMessage: { text: 'Pode sim' } } } } }] : [P36]));
+  const env = JSON.parse(b);
+  assert.strictEqual(env.data.key.id, 'ABC-acao');
+  assert.strictEqual(env.data.key.remoteJid, '559391144926@s.whatsapp.net');
+  assert.match(env.data.message.conversation, /cliente Andreia \(telefone final 8207\): «Andreia diz que quarta 02\/12 8h não é dela\. Posso cancelar\?» Eu respondi: «Pode sim»\. Faz isso na agenda agora/);
+  assert.match(env.data.message.conversation, /não manda outra mensagem pra ela/);
 });
