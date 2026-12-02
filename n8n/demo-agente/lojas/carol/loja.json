@@ -116,6 +116,11 @@
   "assistente_consertos": true,
   "assistente_29_11": true,
   "assistente_30_11": true,
+  "assistente_02_12": true,
+  "confirmacao_vespera": {
+    "referencia": "predinho com porta de grades douradas e o nº 690 acima da porta",
+    "recados": "Não temos tolerância para atrasos e pedimos que não traga acompanhante, pois o espaço é pequeno."
+  },
   "confirmou_presenca": true,
   "segunda_profissional": {
     "id": "195862b8-efdc-4087-a653-083fdf7e0c35",

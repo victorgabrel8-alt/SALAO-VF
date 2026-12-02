@@ -209,6 +209,11 @@
   "assistente_consertos": true,
   "assistente_29_11": true,
   "assistente_30_11": true,
+  "assistente_02_12": true,
+  "confirmacao_vespera": {
+    "referencia": "",
+    "recados": "Não temos tolerância para atrasos e pedimos que não traga acompanhante, pois o espaço é pequeno."
+  },
   "confirmou_presenca": true,
   "segunda_profissional": {
     "id": "7583f2c4-1977-427e-b383-4bc36cef8973",
